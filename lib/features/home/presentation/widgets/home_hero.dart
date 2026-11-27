@@ -83,8 +83,7 @@ class HomeHero extends StatelessWidget {
                       Expanded(
                         child: HomeActionCard(
                           title: 'ไปกัน',
-                          subtitle:
-                              'ค้นหา แนะนำการทริปเที่ยว\nจากสถานที่ของคุณ',
+                          subtitle: '',
                           color: AppColors.brandOrange,
                           onTap: onPaigun,
                         ),
@@ -93,7 +92,7 @@ class HomeHero extends StatelessWidget {
                       Expanded(
                         child: HomeActionCard(
                           title: 'ปันไกด์',
-                          subtitle: 'แบ่งปันประสบการณ์\nเที่ยวของคุณ',
+                          subtitle: '',
                           color: AppColors.brandPurple,
                           onTap: onPunGuide,
                         ),
@@ -221,16 +220,6 @@ class HomeActionCard extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                color: AppColors.muted,
-                fontSize: 9,
-                height: 1.2,
-                fontWeight: FontWeight.w500,
-              ),
             ),
           ],
         ),
