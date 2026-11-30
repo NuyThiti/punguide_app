@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/router/app_router.dart';
+import 'package:pluno/core/theme/app_colors.dart';
 import 'package:pluno/features/ai_chat/presentation/ai_chat_screen.dart';
 import 'package:pluno/features/home/presentation/home_screen.dart';
 import 'package:pluno/features/home/presentation/widgets/home_assistant_fab.dart';
@@ -263,6 +264,28 @@ void main() {
     final fab = tester.getRect(find.byIcon(Icons.add));
     final label = tester.getRect(find.text('Create'));
     expect(fab.bottom, lessThanOrEqualTo(label.top));
+  });
+
+  testWidgets('the lit tab is coral; the rest are grey words over dark glyphs',
+      (tester) async {
+    tester.view.physicalSize = const Size(393 * 3, 852 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_harness(_trips));
+    await tester.pumpAndSettle();
+
+    Color? labelColour(String text) =>
+        tester.widget<Text>(find.text(text)).style?.color;
+
+    expect(labelColour('Home'), AppColors.navActive);
+    // Idle words are grey — and lighter than the glyphs above them, which is
+    // what stops the row reading as disabled.
+    expect(labelColour('Paigun'), AppColors.navLabelIdle);
+    expect(labelColour('Profile'), AppColors.navLabelIdle);
+    expect(labelColour('Create'), AppColors.navLabelIdle);
+    expect(AppColors.navLabelIdle.computeLuminance(),
+        greaterThan(AppColors.navIconIdle.computeLuminance()));
   });
 
   testWidgets('the assistant button floats clear of the nav bar',

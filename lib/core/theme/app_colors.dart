@@ -28,7 +28,9 @@ class AppColors {
   /// Bottom navigation, from the "{WIP} Main / Nav Bar" board: dark icons and
   /// grey labels when idle, one coral for the tab in force, and the create
   /// button's coral-to-amber gradient.
-  static const navActive = Color(0xFFFF8D72);
+  /// Measured off the 2026-11-30 nav reference — the same coral the create
+  /// button's rim wears, so the lit tab and the button read as one family.
+  static const navActive = Color(0xFFFF8569);
   static const navIconIdle = Color(0xFF2C2C2C);
   static const navLabelIdle = Color(0xFF777D79);
   static const createTop = Color(0xFFFF8569);

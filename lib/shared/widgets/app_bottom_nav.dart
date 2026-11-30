@@ -19,8 +19,12 @@ class AppBottomNav extends StatelessWidget {
   final VoidCallback onCreate;
 
   static const double bumpHeight = 14;
-  static const double barHeight = 64;
-  static const double fabSize = 52;
+
+  /// Eight taller than it was, so the hump can arc *over* the create button
+  /// the way the reference draws it instead of the button standing proud of
+  /// the bar — the label underneath needs that room back.
+  static const double barHeight = 55;
+  static const double fabSize = 40;
 
   /// Height the nav occupies, so scroll views can reserve room for it.
   static double heightOf(BuildContext context) =>
@@ -86,10 +90,9 @@ class AppBottomNav extends StatelessWidget {
             ),
           ),
           Positioned(
-            // Rides the bump crest. It used to sit 10 lower, which was fine
-            // while the slot under it was empty — now "Create" is down there
-            // and the button would cover its own label.
-            top: -4,
+            // Sits inside the hump rather than on top of it: the white arc
+            // passes over the button's crown, and only the glow spills out.
+            top: 8,
             left: 0,
             right: 0,
             child: Center(
@@ -100,23 +103,22 @@ class AppBottomNav extends StatelessWidget {
                   height: fabSize,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        AppColors.brandOrange,
-                        AppColors.brandOrangeDeep,
-                      ],
+                    // Radial, not corner-to-corner: the reference lights the
+                    // button from its middle — amber at the core going coral
+                    // at the rim — which the old diagonal sweep of the two
+                    // darker brand oranges never did.
+                    gradient: const RadialGradient(
+                      colors: [AppColors.createBottom, AppColors.createTop],
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.brandOrange.withValues(alpha: 0.45),
-                        blurRadius: 18,
-                        offset: const Offset(0, 6),
+                        // Centred, so the button glows rather than casts.
+                        color: AppColors.createTop.withValues(alpha: 0.5),
+                        blurRadius: 14,
                       ),
                     ],
                   ),
-                  child: const Icon(Icons.add, color: Colors.white, size: 30),
+                  child: const Icon(Icons.add, color: Colors.white, size: 20),
                 ),
               ),
             ),
@@ -155,7 +157,7 @@ class _CreateLabel extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: AppColors.navIconMuted,
+                color: AppColors.navLabelIdle,
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
               ),
@@ -182,7 +184,10 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.brandOrange : AppColors.navIconMuted;
+    // Idle, the glyph is near-black and only the word under it is grey —
+    // one flat muted tone for both read as a disabled row.
+    final iconColor = selected ? AppColors.navActive : AppColors.navIconIdle;
+    final labelColor = selected ? AppColors.navActive : AppColors.navLabelIdle;
 
     return Expanded(
       child: GestureDetector(
@@ -195,7 +200,7 @@ class _NavItem extends StatelessWidget {
               asset,
               width: 22,
               height: 22,
-              colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+              colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
             ),
             const SizedBox(height: 6),
             Text(
@@ -203,7 +208,7 @@ class _NavItem extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: color,
+                color: labelColor,
                 fontSize: 11,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
@@ -220,7 +225,7 @@ class _NotchedBarPainter extends CustomPainter {
   const _NotchedBarPainter();
 
   static const double _cornerRadius = 26;
-  static const double _bumpSpan = 84;
+  static const double _bumpSpan = 70;
 
   @override
   void paint(Canvas canvas, Size size) {

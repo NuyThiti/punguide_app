@@ -155,7 +155,10 @@ class _LoadingDotsState extends State<_LoadingDots>
         children: [
           for (var i = 0; i < _colors.length; i++) ...[
             if (i > 0) const SizedBox(width: 10),
-            _Dot(color: _colors[i], phase: i / _colors.length, t: _controller.value),
+            _Dot(
+                color: _colors[i],
+                phase: i / _colors.length,
+                t: _controller.value),
           ],
         ],
       ),

@@ -42,8 +42,7 @@ class PhotoManagerLibrarySource implements PhotoLibrarySource {
       onlyAll: true,
     );
     if (albums.isEmpty) return const [];
-    final assets =
-        await albums.first.getAssetListPaged(page: 0, size: limit);
+    final assets = await albums.first.getAssetListPaged(page: 0, size: limit);
     return assets.map(_PhotoManagerAsset.new).toList(growable: false);
   }
 }

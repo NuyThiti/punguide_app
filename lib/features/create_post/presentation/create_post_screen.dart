@@ -19,8 +19,10 @@ import '../../../shared/widgets/app_frame.dart';
 import '../../location_access/data/location_sync.dart';
 import '../domain/models/post_draft.dart';
 import 'providers/photo_library_providers.dart';
+import 'start_punguide_post.dart';
 import 'providers/place_pin_providers.dart';
 import 'widgets/photo_library_picker_screen.dart';
+import 'widgets/photo_manage_screen.dart';
 import 'widgets/add_spot_menu.dart';
 import 'widgets/ai_generating_overlay.dart';
 import 'widgets/create_post_header.dart';
@@ -543,6 +545,43 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     });
   }
 
+  /// "เพิ่มจุดถัดไป": the same photo-first flow as starting a new PunGuide —
+  /// pick photos, review them (place required), then either let the assistant
+  /// write the new spot(s) or drop the photos and place into one new spot by
+  /// hand. Backing out of the picker or review adds nothing.
+  Future<void> _addSpotFromPhotos() async {
+    final current = _blocks[_currentBlockIndex];
+    final invalid = _invalidItemIds(current);
+    if (invalid.isNotEmpty) {
+      setState(() => _locationErrorItemIds.addAll(invalid));
+      _scrollToLocationField(invalid.first);
+      return;
+    }
+    if (_blocks.length >= 100) {
+      _message('เพิ่มเนื้อหาได้สูงสุด 100 ส่วน');
+      return;
+    }
+    final choice = await ref.read(punGuidePhotoFlowProvider)(context, ref);
+    if (choice == null || !mounted) return;
+
+    if (choice.useAi) {
+      final before = {for (final block in _blocks) block.id};
+      setState(() => _aiOverlayArmed = true);
+      await _runPhotoImport(choice.selection);
+      if (!mounted) return;
+      setState(() {
+        _aiOverlayArmed = false;
+        // Land on the first spot the assistant just wrote.
+        final first = _blocks.indexWhere((block) => !before.contains(block.id));
+        if (first >= 0) _currentBlockIndex = first;
+      });
+      return;
+    }
+
+    _addBlock();
+    await _applyManualImport(choice.selection, blockIndex: _blocks.length - 1);
+  }
+
   void _removeBlock(int index) {
     // The last spot never goes — same invariant the "ลบจุดนี้" row already
     // enforces by hiding itself; the reorder sheet enforces it the same way.
@@ -633,7 +672,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       case AddSpotChoice.content:
         _addItem(_currentBlockIndex);
       case AddSpotChoice.nextSpot:
-        _addBlock();
+        await _addSpotFromPhotos();
     }
   }
 
@@ -1068,7 +1107,8 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       if (draft == null) return false;
       if (!mounted || token != _arrangement) return false;
 
-      await _applyAssistantDraft(api, draft, sent, extra);
+      await _applyAssistantDraft(api, draft, sent, extra,
+          confirmedPlace: selectedPlace);
       return true;
     } on ApiException catch (error) {
       _noteAssistantFailure(_assistantFailure(error), token);
@@ -1206,8 +1246,9 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     PlunoApi api,
     GeneratedPostDraft draft,
     List<TripPhoto> sent,
-    List<TripPhoto> extra,
-  ) async {
+    List<TripPhoto> extra, {
+    PostPlace? confirmedPlace,
+  }) async {
     final pathOf = <String, String>{
       for (final entry in _uploaded.entries) entry.value.mediaId: entry.key,
     };
@@ -1301,8 +1342,15 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
           contactInfo: contactInfo,
         )
         ..items.first.body.text = primary.content
-        ..items.first.imagePaths.addAll(paths)
-        ..items.first.location = primary.location;
+        ..items.first.imagePaths.addAll(paths);
+      // A place already confirmed on the review screen is the traveller's
+      // answer for these photos — never offered back as "ผู้ช่วยแนะนำ
+      // ยังไม่ยืนยัน" to confirm a second time.
+      if (confirmedPlace != null) {
+        block.items.first.place = confirmedPlace;
+      } else {
+        block.items.first.location = primary.location;
+      }
       block.listen(_refresh);
       blocks.add(block);
 
@@ -1326,6 +1374,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         .group([for (final path in leftoverPaths) photoByPath[path]!])) {
       blocks.add(_BlockFields()
         ..items.first.imagePaths.addAll(group.map((photo) => photo.path))
+        ..items.first.place = confirmedPlace
         ..listen(_refresh));
     }
     if (extra.isNotEmpty) {
@@ -1484,7 +1533,9 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   /// "ฉันสร้างโพสเอง" off the photo-first review screen — the same photos and
   /// place, just dropped straight into the one spot a brand-new post starts
   /// with instead of asking the assistant to write anything.
-  Future<void> _applyManualImport(PhotoImportSelection selection) async {
+  Future<void> _applyManualImport(PhotoImportSelection selection,
+      {int blockIndex = 0}) async {
+    final target = _blocks[blockIndex];
     final photos = <TripPhoto>[];
     for (final file in selection.files) {
       if (!mounted) return;
@@ -1506,12 +1557,13 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       return;
     }
     _photoMetadata.addEntries(photos.map((p) => MapEntry(p.path, p)));
+    if (!_blocks.contains(target)) return;
     setState(() {
-      _blocks.first.items.first.imagePaths.addAll(photos.map((p) => p.path));
+      target.items.first.imagePaths.addAll(photos.map((p) => p.path));
       // The spot takes the place picked on the review screen; the identity
       // card does not — it starts from the near-me offer and waits for ยืนยัน.
       if (selection.place != null) {
-        _blocks.first.items.first.place = selection.place;
+        target.items.first.place = selection.place;
       }
       _syncCover();
     });
@@ -1557,24 +1609,121 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     });
   }
 
+  /// "จัดการรูป" — the item's photos on their own screen. Its edits land all
+  /// at once: deletions, zoom crops (uploaded like any new photo), the cover,
+  /// then whatever the traveller left through — more photos, or a move.
+  Future<void> _managePhotos(int blockIndex, int itemIndex) async {
+    if (blockIndex >= _blocks.length ||
+        itemIndex >= _blocks[blockIndex].items.length) return;
+    final block = _blocks[blockIndex];
+    final item = block.items[itemIndex];
+    final before = List.of(item.imagePaths);
+    final result = await showPhotoManageScreen(
+      context,
+      paths: before,
+      coverPath: _coverPath,
+      unavailable: {..._unavailablePaths, ..._legacyUrls},
+    );
+    if (result == null ||
+        !mounted ||
+        !_blocks.contains(block) ||
+        !block.items.contains(item)) return;
+
+    for (final entry in result.replaced.entries) {
+      final original = _photoMetadata[entry.key];
+      if (original != null) {
+        _photoMetadata[entry.value] = TripPhoto(entry.value,
+            takenAt: original.takenAt,
+            captureTimestamp: original.captureTimestamp,
+            latitude: original.latitude,
+            longitude: original.longitude);
+      }
+    }
+    setState(() {
+      if (result.replaced.containsKey(_coverPath)) {
+        _coverPath = result.replaced[_coverPath];
+      }
+      item.imagePaths
+        ..clear()
+        ..addAll(result.paths);
+      before
+          .where((p) => !result.paths.contains(p))
+          .forEach(_forgetUploadIfOrphaned);
+      final cover = result.cover;
+      if (cover != null) {
+        if (_legacyUrls.contains(cover)) {
+          _message(
+              'รูปเดิมนี้ไม่มี mediaId สำหรับตั้งปก กรุณาเลือกรูปใหม่ในส่วนใหม่');
+        } else {
+          _coverPath = cover;
+          _coverOffPage = false;
+        }
+      }
+      _syncCover();
+    });
+    _saveLocal();
+
+    if (result.replaced.isNotEmpty) {
+      unawaited(() async {
+        try {
+          final api = await ref.read(plunoApiProvider.future);
+          for (final path in result.replaced.values) {
+            if (!mounted) return;
+            try {
+              await _uploadPhoto(api, path, path);
+            } catch (_) {}
+          }
+        } catch (_) {}
+      }());
+    }
+
+    if (result.moving.isNotEmpty) {
+      await _moveManyFrom(block, item, result.moving);
+    } else if (result.addMore) {
+      final b = _blocks.indexOf(block);
+      final i = block.items.indexOf(item);
+      if (b >= 0 && i >= 0) await _pickPhoto(b, i);
+    }
+  }
+
+  /// ย้ายรูป for several photos at once — one destination, each moved in
+  /// turn to its end.
+  Future<void> _moveManyFrom(
+      _BlockFields block, _BlockItemFields item, List<String> paths) async {
+    final target = await _pickMoveTarget();
+    if (!mounted || target == null) return;
+    for (final path in paths) {
+      final b = _blocks.indexOf(block);
+      if (b < 0) return;
+      final i = block.items.indexOf(item);
+      if (i < 0) return;
+      final photo = block.items[i].imagePaths.indexOf(path);
+      if (photo < 0) continue;
+      _transferPhotoFrom(
+          (block: b, item: i, photo: photo), target.$1, target.$2);
+    }
+  }
+
+  Future<(int, int)?> _pickMoveTarget() => showModalBottomSheet<(int, int)>(
+      context: context,
+      builder: (context) => SafeArea(
+            child: ListView(shrinkWrap: true, children: [
+              const ListTile(title: Text('ย้ายรูปไปท้ายเนื้อหา')),
+              for (var i = 0; i < _blocks.length; i++)
+                for (var item = 0; item < _blocks[i].items.length; item++)
+                  ListTile(
+                      title: Text(_blocks[i].items.length > 1
+                          ? 'จุด ${i + 1} · ชุด ${item + 1}'
+                          : 'จุด ${i + 1}'),
+                      onTap: () => Navigator.pop(context, (i, item))),
+            ]),
+          ));
+
   Future<void> _movePhoto(int source, int photo) async =>
       _movePhotoFrom((block: source, item: 0, photo: photo));
 
   Future<void> _movePhotoFrom(PostPhotoMove move) async {
-    final target = await showModalBottomSheet<(int, int)>(
-        context: context,
-        builder: (context) => SafeArea(
-              child: ListView(shrinkWrap: true, children: [
-                const ListTile(title: Text('ย้ายรูปไปท้ายเนื้อหา')),
-                for (var i = 0; i < _blocks.length; i++)
-                  for (var item = 0; item < _blocks[i].items.length; item++)
-                    ListTile(
-                        title: Text(_blocks[i].items.length > 1
-                            ? 'จุด ${i + 1} · ชุด ${item + 1}'
-                            : 'จุด ${i + 1}'),
-                        onTap: () => Navigator.pop(context, (i, item))),
-              ]),
-            ));
+    final target = await _pickMoveTarget();
     if (mounted && target != null) {
       _transferPhotoFrom(move, target.$1, target.$2);
     }
@@ -2232,6 +2381,23 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     _close(keepDraft: true);
   }
 
+  /// Back out of the composer. Nothing worth keeping just leaves; otherwise
+  /// "บันทึกฉบับร่าง?" — แก้ไขต่อ stays, บันทึกร่าง saves and leaves.
+  Future<void> _confirmLeave() async {
+    if (_publishing) return;
+    if (!_draft.isPublishable) {
+      _close();
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    final save = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.5),
+      builder: (_) => const SaveDraftDialog(),
+    );
+    if (save == true && mounted) await _saveDraftAndClose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final frame = AppFrame(
@@ -2241,7 +2407,11 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         // is only what a back on spot 1 does. `_close`'s own `Navigator.pop`
         // runs under this same scope, so this governs both the header's
         // close button and the system gesture alike.
-        canPop: !_publishing && !_arranging && _currentBlockIndex == 0,
+        // Something worth keeping asks first ("บันทึกฉบับร่าง?").
+        canPop: !_publishing &&
+            !_arranging &&
+            _currentBlockIndex == 0 &&
+            !_draft.isPublishable,
         onPopInvokedWithResult: (didPop, result) {
           // The system back gesture is leaving too, and leaving is leaving
           // however it is done.
@@ -2255,7 +2425,9 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
           }
           if (_currentBlockIndex != 0) {
             setState(() => _currentBlockIndex = 0);
+            return;
           }
+          if (!_publishing) _confirmLeave();
         },
         child: AbsorbPointer(
           absorbing: _publishing,
@@ -2264,7 +2436,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
               // The dark cap runs under the status bar, so it takes the top
               // inset itself instead of sitting inside a SafeArea.
               CreatePostHeader(
-                onClose: _close,
+                onClose: _confirmLeave,
                 onPickCover: _pickCover,
                 onClearCover: _clearCover,
                 coverPath: _coverPath,
@@ -2392,6 +2564,8 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                           }),
                           onConfirmLocationInItem: (itemIndex) =>
                               _confirmLocation(index, itemIndex),
+                          onManagePhotosInItem: (itemIndex) =>
+                              _managePhotos(index, itemIndex),
                           onSelectCover: (path) {
                             if (_legacyUrls.contains(path)) {
                               _message(
@@ -2461,10 +2635,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                         _blocks[_currentBlockIndex].headingRevealed
                     ? null
                     : _openAddSpotMenu,
-                onSaveDraft: _saveDraftAndClose,
                 onShare: _next,
-                canSaveDraft:
-                    !_publishing && !_arranging && _draft.isPublishable,
                 canShare: !_publishing && !_arranging && _draft.isPublishable,
                 busy: _publishing || _arranging,
               ),

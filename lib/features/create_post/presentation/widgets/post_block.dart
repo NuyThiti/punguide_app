@@ -96,9 +96,15 @@ class PostBlock extends StatefulWidget {
     this.onPickPlaceInItem,
     this.onClearPlaceInItem,
     this.onConfirmLocationInItem,
+    this.onManagePhotosInItem,
     this.onRemove,
     this.locationErrorText,
   });
+
+  /// "จัดการรูป" on an item's photo grid — the composer opens the screen
+  /// itself, since what it hands back changes the draft. Null keeps the
+  /// per-tile pencil sheets instead.
+  final ValueChanged<int>? onManagePhotosInItem;
 
   final void Function((int, int), int)? onDropBeforeImage;
   final ValueChanged<int>? onMoveImage;
@@ -255,6 +261,9 @@ class _PostBlockState extends State<PostBlock> {
                         ? () => widget.onRemoveItem!(item)
                         : null,
                 onRemoveSpot: widget.onRemove,
+                onManagePhotos: widget.onManagePhotosInItem == null
+                    ? null
+                    : () => widget.onManagePhotosInItem!(item),
               ),
             ],
             const SizedBox(height: 16),
@@ -426,6 +435,7 @@ class _PostBlockContentItem extends StatelessWidget {
     required this.onExtra,
     this.onRemoveItem,
     this.onRemoveSpot,
+    this.onManagePhotos,
     this.locationFieldKey,
     this.locationHasError = false,
     this.locationErrorText,
@@ -450,6 +460,10 @@ class _PostBlockContentItem extends StatelessWidget {
   /// "ลบจุดนี้" — the whole spot. Null on the only spot, since a post always
   /// keeps one.
   final VoidCallback? onRemoveSpot;
+
+  /// Opens "จัดการรูป" for this item's photos; null falls back to the
+  /// per-tile pencil sheets.
+  final VoidCallback? onManagePhotos;
 
   /// Answers for this item's own rows the API cannot store yet.
   final ValueChanged<PostSpotExtra> onExtra;
@@ -588,6 +602,7 @@ class _PostBlockContentItem extends StatelessWidget {
                 paths: item.imagePaths,
                 coverPath: coverPath,
                 unavailableImages: unavailableImages,
+                onManage: onManagePhotos,
                 onTapPhoto: (index) => _managePhoto(context, index),
                 onTapMore: () => _showAllPhotos(context),
                 onViewPhoto: (index) => showFullImages(
@@ -1034,9 +1049,14 @@ class _PhotoCluster extends StatelessWidget {
     required this.onTapPhoto,
     required this.onTapMore,
     required this.onViewPhoto,
+    this.onManage,
   });
 
   static const _visible = 2;
+
+  /// "จัดการรูป (+N)" on the last tile, in place of the pencils and the
+  /// "+N" badge.
+  final VoidCallback? onManage;
 
   final List<String> paths;
   final String? coverPath;
@@ -1060,6 +1080,8 @@ class _PhotoCluster extends StatelessWidget {
               isCover: paths[i] == coverPath,
               unavailable: unavailableImages.contains(paths[i]),
               moreCount: (i == shown - 1 && remaining > 0) ? remaining : null,
+              onManage: i == shown - 1 ? onManage : null,
+              manageMode: onManage != null,
               onTap: () => onTapPhoto(i),
               onTapMore: onTapMore,
               onView: () => onViewPhoto(i),
@@ -1083,7 +1105,15 @@ class _PhotoTile extends StatelessWidget {
     required this.onTapMore,
     required this.onView,
     this.moreCount,
+    this.onManage,
+    this.manageMode = false,
   });
+
+  /// Set on the last tile only: the "จัดการรูป" pill.
+  final VoidCallback? onManage;
+
+  /// The cluster has a manage screen — no pencil, no bare "+N".
+  final bool manageMode;
 
   final String source;
   final bool isCover;
@@ -1121,7 +1151,13 @@ class _PhotoTile extends StatelessWidget {
                 child: Icon(Icons.check_circle,
                     color: AppColors.postPurple, size: 20),
               ),
-            if (moreCount != null)
+            if (onManage != null)
+              Positioned(
+                bottom: 10,
+                right: 10,
+                child: _ManagePill(more: moreCount, onTap: onManage!),
+              ),
+            if (moreCount != null && !manageMode)
               Positioned(
                 bottom: 8,
                 right: 8,
@@ -1145,24 +1181,64 @@ class _PhotoTile extends StatelessWidget {
                   ),
                 ),
               ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: GestureDetector(
-                onTap: onTap,
-                child: Container(
-                  width: 28,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.5),
-                    shape: BoxShape.circle,
+            if (!manageMode)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: GestureDetector(
+                  onTap: onTap,
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.5),
+                      shape: BoxShape.circle,
+                    ),
+                    child:
+                        const Icon(Icons.edit, size: 14, color: Colors.white),
                   ),
-                  child: const Icon(Icons.edit, size: 14, color: Colors.white),
                 ),
               ),
-            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "✎ จัดการรูป (+N)" — the purple pill that opens the item's photo manager.
+class _ManagePill extends StatelessWidget {
+  const _ManagePill({required this.more, required this.onTap});
+
+  final int? more;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.postPurple,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.edit_outlined, size: 15, color: Colors.white),
+              const SizedBox(width: 5),
+              Text(
+                more == null ? 'จัดการรูป' : 'จัดการรูป (+$more)',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

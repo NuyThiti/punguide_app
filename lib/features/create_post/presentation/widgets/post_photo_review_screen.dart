@@ -303,7 +303,7 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
       }
       try {
         final cropped = await cropToZoom(photo.file.path,
-            frameAspect: _frameAspect, zoom: zoom);
+            frameAspect: photoFrameAspect, zoom: zoom);
         files.add(XFile(cropped));
         // The PNG has no EXIF; hand the original's capture time and GPS on.
         final original = _metadata[photo.file.path];
@@ -372,7 +372,7 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
                     const SizedBox(height: 16),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 18),
-                      child: _ZoomRow(
+                      child: PhotoZoomRow(
                         zoom: _zoom,
                         onZoomChanged: (value) => setState(() => _zoom = value),
                         onReset: () => setState(() => _zoom = 1),
@@ -495,7 +495,7 @@ class _PlaceSuggestion extends StatelessWidget {
 }
 
 /// Width over height of the photo frame — what a zoom is cropped to.
-const _frameAspect = 1.1;
+const photoFrameAspect = 1.1;
 
 Future<TripPhoto> _readPhoto((Uint8List, String) input) =>
     readTripPhoto(input.$1, input.$2);
@@ -517,7 +517,7 @@ class _FullBleedPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AspectRatio(
-      aspectRatio: _frameAspect,
+      aspectRatio: photoFrameAspect,
       child: ClipRect(
         child: Stack(
           fit: StackFit.expand,
@@ -545,8 +545,8 @@ class _FullBleedPhoto extends StatelessWidget {
 }
 
 /// Fit-to-frame on the left, the zoom slider, then full screen and reset.
-class _ZoomRow extends StatelessWidget {
-  const _ZoomRow({
+class PhotoZoomRow extends StatelessWidget {
+  const PhotoZoomRow({
     required this.zoom,
     required this.onZoomChanged,
     required this.onReset,

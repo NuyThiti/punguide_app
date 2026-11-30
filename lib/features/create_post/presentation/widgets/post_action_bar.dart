@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
@@ -18,13 +19,17 @@ class AddMenuButton extends StatelessWidget {
       height: 52,
       width: 52,
       child: Material(
-        color: AppColors.postDraftBg,
+        color: AppColors.postPurpleSoft,
         shape: const CircleBorder(),
         child: InkWell(
           onTap: onTap,
           customBorder: const CircleBorder(),
-          child: const Center(
-            child: Icon(Icons.add, size: 24, color: AppColors.foreground),
+          child: Center(
+            child: Semantics(
+              label: 'เพิ่ม',
+              child: SvgPicture.asset('assets/icons/category.svg',
+                  width: 24, height: 24),
+            ),
           ),
         ),
       ),
@@ -38,9 +43,9 @@ class PostActionBar extends StatelessWidget {
   const PostActionBar({
     super.key,
     required this.onAddSpot,
-    required this.onSaveDraft,
+    this.onSaveDraft,
     required this.onShare,
-    required this.canSaveDraft,
+    this.canSaveDraft = false,
     required this.canShare,
     required this.busy,
   });
@@ -49,7 +54,8 @@ class PostActionBar extends StatelessWidget {
   /// button has always used, decided by the caller.
   final VoidCallback? onAddSpot;
 
-  final VoidCallback onSaveDraft;
+  /// Null hides "Save Draft" — the composer asks on the way out instead.
+  final VoidCallback? onSaveDraft;
   final VoidCallback onShare;
 
   /// Nothing worth keeping yet — same condition as [canShare], so an empty
@@ -81,29 +87,31 @@ class PostActionBar extends StatelessWidget {
             AddMenuButton(onTap: onAddSpot!),
             const SizedBox(width: 12),
           ],
-          Expanded(
-            flex: 4,
-            child: SizedBox(
-              height: 52,
-              child: FilledButton(
-                onPressed: busy || !canSaveDraft ? null : onSaveDraft,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.postDraftBg,
-                  foregroundColor: AppColors.foreground,
-                  disabledBackgroundColor: AppColors.postDraftBg,
-                  disabledForegroundColor: AppColors.muted,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(26)),
-                ),
-                child: const Text(
-                  'Save Draft',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          if (onSaveDraft != null) ...[
+            Expanded(
+              flex: 4,
+              child: SizedBox(
+                height: 52,
+                child: FilledButton(
+                  onPressed: busy || !canSaveDraft ? null : onSaveDraft,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.postDraftBg,
+                    foregroundColor: AppColors.foreground,
+                    disabledBackgroundColor: AppColors.postDraftBg,
+                    disabledForegroundColor: AppColors.muted,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(26)),
+                  ),
+                  child: const Text(
+                    'Save Draft',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(width: 12),
+            const SizedBox(width: 12),
+          ],
           Expanded(
             flex: 5,
             child: SizedBox(
@@ -127,6 +135,108 @@ class PostActionBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "บันทึกฉบับร่าง?" — what leaving the composer asks once there is
+/// something to keep. Pops `true` for บันทึกร่าง; แก้ไขต่อ (or tapping
+/// outside) pops nothing and the traveller stays put.
+class SaveDraftDialog extends StatelessWidget {
+  const SaveDraftDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: AppColors.screen,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'บันทึกฉบับร่าง?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppColors.foreground,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'เก็บทริปนี้ไว้ แล้วกลับมาแก้ไขต่อภายหลัง',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.muted, fontSize: 14),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: _DialogPill(
+                    label: 'แก้ไขต่อ',
+                    background: AppColors.postPurpleWell,
+                    foreground: AppColors.postPurple,
+                    onTap: () => Navigator.of(context).pop(false),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _DialogPill(
+                    label: 'บันทึกร่าง',
+                    background: AppColors.postPurple,
+                    foreground: Colors.white,
+                    onTap: () => Navigator.of(context).pop(true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DialogPill extends StatelessWidget {
+  const _DialogPill({
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color background, foreground;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: background,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: 50,
+          child: Center(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: foreground,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

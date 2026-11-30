@@ -176,8 +176,8 @@ class _PhotoLibraryPickerPageState extends State<_PhotoLibraryPickerPage> {
       setState(() => _finishing = false);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(
-            const SnackBar(content: Text('เลือกรูปไม่สำเร็จ กรุณาลองอีกครั้ง')));
+        ..showSnackBar(const SnackBar(
+            content: Text('เลือกรูปไม่สำเร็จ กรุณาลองอีกครั้ง')));
       return;
     }
     Navigator.of(context).pop(files);
@@ -218,8 +218,7 @@ class _PhotoLibraryPickerPageState extends State<_PhotoLibraryPickerPage> {
             Expanded(
               child: GridView.builder(
                 padding: const EdgeInsets.all(2),
-                gridDelegate:
-                    const SliverGridDelegateWithFixedCrossAxisCount(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 3,
                   crossAxisSpacing: 2,
                   mainAxisSpacing: 2,
@@ -230,8 +229,7 @@ class _PhotoLibraryPickerPageState extends State<_PhotoLibraryPickerPage> {
                 itemCount: _assets.length + 1,
                 itemBuilder: (context, index) {
                   if (index == 0) {
-                    return _CameraTile(
-                        busy: _capturing, onTap: _openCamera);
+                    return _CameraTile(busy: _capturing, onTap: _openCamera);
                   }
                   final asset = _assets[index - 1];
                   final order = _selected

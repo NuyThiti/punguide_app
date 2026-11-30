@@ -43,8 +43,7 @@ enum PostAudience {
   ///   post into "Only me" the moment it was edited and re-sent.
   /// - a post never shared defaults to Public; otherwise its `visibility`.
   static PostAudience of(ApiTrip trip) {
-    final picked =
-        trip.draftVisibility ?? trip.moderation?.requestedVisibility;
+    final picked = trip.draftVisibility ?? trip.moderation?.requestedVisibility;
     if (picked != null) return PostAudience.fromVisibility(picked);
     return trip.publishedAt == null
         ? PostAudience.public
