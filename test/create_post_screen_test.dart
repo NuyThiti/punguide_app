@@ -25,6 +25,8 @@ import 'package:pluno/features/location_access/presentation/providers/location_p
 import 'package:pluno/features/auth/domain/auth_session.dart';
 import 'package:pluno/features/auth/presentation/providers/auth_providers.dart';
 
+import 'package:pluno/features/create_post/domain/services/photo_library_source.dart';
+import 'package:pluno/features/create_post/presentation/providers/photo_library_providers.dart';
 import 'support/fake_api.dart';
 
 class _CoverImagePicker extends ImagePickerPlatform {
@@ -125,6 +127,40 @@ class _TripPicker extends ImagePickerPlatform {
   }
 }
 
+/// The item's "รูปภาพ" opens our own library picker now. Its one photo is
+/// whatever the test's own fake `ImagePickerPlatform` hands out, so the
+/// existing per-test picker fixtures keep deciding which file arrives.
+class _PlatformLibrary implements PhotoLibrarySource {
+  const _PlatformLibrary();
+
+  @override
+  Future<bool> requestAccess() async => true;
+
+  @override
+  Future<List<GalleryAsset>> recentPhotos({int limit = 120}) async =>
+      [_PlatformAsset()];
+}
+
+class _PlatformAsset implements GalleryAsset {
+  @override
+  String get id => 'library';
+
+  @override
+  Future<Uint8List?> thumbnail() async => null;
+
+  @override
+  Future<XFile?> toXFile() => ImagePickerPlatform.instance
+      .getImageFromSource(source: ImageSource.gallery);
+}
+
+/// Picks the library's one photo in the item picker and confirms it.
+Future<void> _pickFromLibrary(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('photo-picker-tile-library')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('ต่อไป'));
+}
+
 Widget _harness(
     {FakeAdapter? adapter,
     ApiTrip? initialTrip,
@@ -136,6 +172,7 @@ Widget _harness(
   return ProviderScope(
     overrides: [
       plunoApiProvider.overrideWith((ref) async => fakeApi(client)),
+      photoLibrarySourceProvider.overrideWithValue(const _PlatformLibrary()),
       ...extra,
     ],
     child: MaterialApp.router(
@@ -408,10 +445,10 @@ Future<void> _tapSpotOption(WidgetTester tester, Finder chip,
   await tester.pumpAndSettle();
 }
 
-/// The header's "ให้ AI สร้างโพสจากรูป".
+/// The header's "AI สร้างโพสจากรูป".
 final _aiButton = find.descendant(
     of: find.byType(CreatePostHeader),
-    matching: find.text('ให้ AI สร้างโพสจากรูป'));
+    matching: find.text('AI สร้างโพสจากรูป'));
 
 /// Opens the [item]-th content item's รายละเอียดสถานที่ sheet.
 Future<void> _openDetails(WidgetTester tester, {int item = 0}) async {
@@ -2020,8 +2057,8 @@ void main() {
     await _pumpComposer(tester, adapter: adapter);
 
     await _tapSpotOption(tester,
-        find.widgetWithIcon(PostAddChip, Icons.add_photo_alternate_outlined));
-    await tester.tap(find.text('เลือกจากคลังภาพ'));
+        find.byTooltip('รูปภาพ'));
+    await _pickFromLibrary(tester);
     await tester.pumpAndSettle();
 
     // The photo is on screen, but nothing has gone anywhere yet.
@@ -2138,8 +2175,8 @@ void main() {
     await _pumpComposer(tester, adapter: adapter);
     for (var i = 0; i < 2; i++) {
       await _tapSpotOption(tester,
-          find.widgetWithIcon(PostAddChip, Icons.add_photo_alternate_outlined));
-      await tester.tap(find.text('เลือกจากคลังภาพ'));
+          find.byTooltip('รูปภาพ'));
+      await _pickFromLibrary(tester);
       // Bounded, not `pumpAndSettle`: the eager upload behind the pick runs
       // through real async work (EXIF off an isolate, then the upload
       // itself), which needs `runAsync` to actually drain.
@@ -2306,8 +2343,8 @@ void main() {
     await _pumpComposer(tester);
     for (var i = 0; i < 2; i++) {
       await _tapSpotOption(tester,
-          find.widgetWithIcon(PostAddChip, Icons.add_photo_alternate_outlined));
-      await tester.tap(find.text('เลือกจากคลังภาพ'));
+          find.byTooltip('รูปภาพ'));
+      await _pickFromLibrary(tester);
       await tester.pumpAndSettle();
     }
     var block = tester.widget<PostBlock>(find.byType(PostBlock));
@@ -2401,7 +2438,7 @@ void main() {
     await _pumpComposer(tester);
 
     // The dark cap: back, title, the cover action opposite it, and the
-    // gradient "ให้ AI สร้างโพสจากรูป" under them.
+    // gradient "AI สร้างโพสจากรูป" under them.
     expect(find.text('PunGuide'), findsOneWidget);
     expect(_aiButton, findsOneWidget);
     expect(find.byTooltip('รูปหน้าปก'), findsOneWidget);
@@ -2436,27 +2473,29 @@ void main() {
     expect(find.text('Location'), findsNothing);
     expect(find.text('Tell us about your trip..'), findsOneWidget);
 
-    // The story comes after the photos, then the details card — its "add
-    // something" rows are not on the page but in its own sheet.
-    expect(find.text('รายละเอียด'), findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byType(PostBlock), matching: find.byType(PostAddChip)),
-        findsNothing);
-    await _openDetails(tester);
+    // Under the story: the รูปภาพ and สถานที่ shortcuts, then the details
+    // card, whose sheet holds the four detail rows.
+    List<String> chipLabels() => tester
+        .widgetList<PostAddChip>(find.byType(PostAddChip))
+        .map((w) => w.label)
+        .whereType<String>()
+        .toList();
+    expect(chipLabels(), ['รูปภาพ', 'สถานที่']);
     expect(
         tester
             .widgetList<PostAddChip>(find.byType(PostAddChip))
-            .map((w) => w.label)
-            .whereType<String>(),
-        [
-          'รูปภาพ',
-          'เพิ่มตำแหน่ง',
-          PostSpotExtra.recommendTime.label,
-          PostSpotExtra.howToGetHere.label,
-          PostSpotExtra.contact.label,
-          PostSpotExtra.tripHack.label,
-        ]);
+            .every((w) => w.tile),
+        isTrue);
+    expect(find.text('รายละเอียด'), findsOneWidget);
+    await _openDetails(tester);
+    expect(chipLabels(), [
+      'รูปภาพ',
+      'สถานที่',
+      PostSpotExtra.recommendTime.label,
+      PostSpotExtra.howToGetHere.label,
+      PostSpotExtra.contact.label,
+      PostSpotExtra.tripHack.label,
+    ]);
     await tester.tapAt(const Offset(10, 10)); // dismiss the sheet
     await tester.pumpAndSettle();
 
@@ -2916,7 +2955,7 @@ void main() {
     final block = tester.widget<PostBlock>(find.byType(PostBlock));
     block.onPickImageInItem!(0);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('เลือกจากคลังภาพ'));
+    await _pickFromLibrary(tester);
     await tester.pumpAndSettle();
     await _settleNearby(tester);
 
@@ -2991,7 +3030,7 @@ void main() {
     block.bodyController.text = 'ทุ่งดอกไม้ริมทะเลสาบ';
     block.onPickImageInItem!(0);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('เลือกจากคลังภาพ'));
+    await _pickFromLibrary(tester);
     await tester.pumpAndSettle();
 
     await _tapAddMenu(tester, 'เพิ่มเนื้อหา');
@@ -2999,7 +3038,7 @@ void main() {
     block.items![1].bodyController.text = 'มุมภูเขาและดอกทานตะวัน';
     block.onPickImageInItem!(1);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('เลือกจากคลังภาพ'));
+    await _pickFromLibrary(tester);
     await tester.pumpAndSettle();
     await _confirmPlace(tester);
     block = tester.widget<PostBlock>(find.byType(PostBlock));
@@ -3080,7 +3119,7 @@ void main() {
     // Nothing is pinned yet, so the full row is hidden — the chip alongside
     // the Trip Hack group is the only entry point.
     await _tapSpotOption(
-        tester, find.widgetWithIcon(PostAddChip, Icons.location_on_outlined));
+        tester, find.byTooltip('Add Location'));
 
     // The sheet opens on its own header, and with no location answered yet it
     // offers to turn location services on instead of guessing a point.
@@ -3106,8 +3145,7 @@ void main() {
     expect(find.text('Akha Ama Coffee'), findsOneWidget);
     expect(find.text('9/1 Mata Apartment, Chiang Mai 50200, Thailand'),
         findsOneWidget);
-    // Only the row's own pin now — once a place is pinned, the item's own
-    // "add location" chip (the same glyph) drops off the extras row.
+    // The row's own pin; the สถานที่ shortcut draws an SVG, not this icon.
     expect(find.byIcon(Icons.location_on_outlined), findsOneWidget);
     expect(adapter.paths, contains('GET /places/search'));
 
@@ -3190,7 +3228,7 @@ void main() {
   });
 
   testWidgets(
-      'opening the composer seeds the identity card from the account fix',
+      'the identity card offers the near-me place and sets it only on ยืนยัน',
       (tester) async {
     // Signed in, and the account has a real fix — the strongest case for
     // autofilling.
@@ -3217,13 +3255,53 @@ void main() {
     );
     await _settleNearby(tester);
 
-    // The account stores a place, so it adopts as is — a name and a
-    // locality, no lookup — and only ever as a starting point: nothing has
-    // answered "where is this post about" itself yet.
-    expect(_cardPlace(tester)?.name, 'สนามหลวง');
-    expect(_cardPlace(tester)?.area, 'กรุงเทพมหานคร');
+    // Offered, not set: the card shows it with ยืนยัน, but the post has no
+    // place until the traveller confirms it.
+    expect(_cardPlace(tester), isNull);
+    expect(find.text('สถานที่ใกล้คุณ'), findsOneWidget);
+    expect(find.text('สนามหลวง · กรุงเทพมหานคร'), findsOneWidget);
     expect(adapter.paths, contains('GET /users/me/location'));
     expect(adapter.paths, isNot(contains('GET /places/suggest')));
+
+    await tester.tap(find.text('ยืนยัน'));
+    await tester.pumpAndSettle();
+
+    // Now it is the post's place — a name and a locality, no lookup.
+    expect(_cardPlace(tester)?.name, 'สนามหลวง');
+    expect(_cardPlace(tester)?.area, 'กรุงเทพมหานคร');
+    expect(find.text('สถานที่ใกล้คุณ'), findsNothing);
+  });
+
+  testWidgets('× turns the near-me offer down and leaves the card empty',
+      (tester) async {
+    final adapter = FakeAdapter({
+      'GET /users/me/location': [
+        const FakeReply(200, {
+          'location': {
+            'id': 'place-1',
+            'name': 'สนามหลวง',
+            'address': 'สนามหลวง กรุงเทพมหานคร 10200',
+            'lat': 13.7563,
+            'lng': 100.493,
+          },
+        }),
+      ],
+    });
+    await _pumpComposer(
+      tester,
+      adapter: adapter,
+      extra: [
+        authSessionProvider
+            .overrideWith((ref) => AuthController(AuthSession.demo))
+      ],
+    );
+    await _settleNearby(tester);
+
+    await tester.tap(find.byTooltip('ไม่ใช่ที่นี่'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('สถานที่ใกล้คุณ'), findsNothing);
+    expect(_cardPlace(tester), isNull);
   });
 
   testWidgets('a trip reopened for editing never adopts the account place',

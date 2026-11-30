@@ -13,14 +13,20 @@ import '../../domain/services/photo_library_source.dart';
 ///
 /// Returns null when the traveller backs out or access never came through;
 /// otherwise the photos picked, in the order they were tapped.
+///
+/// [maxSelection] caps how many can be ticked — the composer's own per-item
+/// and per-post limits; null leaves it open.
 Future<List<XFile>?> showPhotoLibraryPicker(
   BuildContext context, {
   PhotoLibrarySource? source,
+  int? maxSelection,
 }) =>
     Navigator.of(context).push<List<XFile>>(
       MaterialPageRoute(
-        builder: (_) =>
-            _PhotoLibraryPickerPage(source ?? const PhotoManagerLibrarySource()),
+        builder: (_) => _PhotoLibraryPickerPage(
+          source ?? const PhotoManagerLibrarySource(),
+          maxSelection: maxSelection,
+        ),
       ),
     );
 
@@ -49,8 +55,12 @@ class _CapturedAsset implements GalleryAsset {
 }
 
 class _PhotoLibraryPickerPage extends StatefulWidget {
-  const _PhotoLibraryPickerPage(this.source);
+  const _PhotoLibraryPickerPage(this.source, {this.maxSelection});
   final PhotoLibrarySource source;
+  final int? maxSelection;
+
+  bool isFull(int selected) =>
+      maxSelection != null && selected >= maxSelection!;
 
   @override
   State<_PhotoLibraryPickerPage> createState() =>
@@ -122,7 +132,7 @@ class _PhotoLibraryPickerPageState extends State<_PhotoLibraryPickerPage> {
       final asset = _CapturedAsset(photo);
       setState(() {
         _assets = [asset, ..._assets];
-        _selected.insert(0, asset);
+        if (!widget.isFull(_selected.length)) _selected.insert(0, asset);
       });
     } catch (_) {
       if (mounted) {
@@ -142,6 +152,11 @@ class _PhotoLibraryPickerPageState extends State<_PhotoLibraryPickerPage> {
           _selected.indexWhere((selected) => selected.id == asset.id);
       if (existing >= 0) {
         _selected.removeAt(existing);
+      } else if (widget.isFull(_selected.length)) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+              content: Text('เลือกได้อีกสูงสุด ${widget.maxSelection} รูป')));
       } else {
         _selected.add(asset);
       }

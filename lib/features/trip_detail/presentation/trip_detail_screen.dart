@@ -211,20 +211,15 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
               _TripMenuAction.delete => _delete(trip),
               _TripMenuAction.report => _safety(trip, SafetyAction.report),
               _TripMenuAction.block => _safety(trip, SafetyAction.block),
-              // Only the owner can mint a link; a visitor's แชร์ waits on a
-              // public URL the web can serve for anyone's trip.
-              _TripMenuAction.share => _owns(trip) == true
-                  ? shareTripLink(
-                      context,
-                      ref,
-                      tripId: trip.id,
-                      title: trip.title,
-                    )
-                  : _snack(
-                      post
-                          ? 'แชร์โพสต์ยังไม่เปิดใช้งาน'
-                          : 'แชร์ทริปยังไม่เปิดใช้งาน',
-                    ),
+              // The owner mints a share link; anyone else shares the web's
+              // public trip page.
+              _TripMenuAction.share => shareTripLink(
+                  context,
+                  ref,
+                  tripId: trip.id,
+                  title: trip.title,
+                  owned: _owns(trip) == true,
+                ),
             },
           ),
         ),

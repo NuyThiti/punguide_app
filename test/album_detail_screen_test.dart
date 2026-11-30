@@ -9,16 +9,24 @@ import 'package:pluno/features/auth/presentation/providers/auth_providers.dart';
 import 'package:pluno/features/profile/presentation/album_detail_screen.dart';
 import 'package:pluno/shared/widgets/cover_image.dart';
 import 'package:pluno/features/profile/presentation/providers/profile_providers.dart';
+import 'package:pluno/features/trip_detail/presentation/share_trip.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'support/fake_api.dart';
 
 /// The trip itself. Its `contents` carry a single embedded picture on
 /// purpose: the gallery holds more, and the grid must follow the gallery.
-Map<String, dynamic> _tripJson({int totalImages = 4, bool hasMore = true}) =>
+Map<String, dynamic> _tripJson({
+  int totalImages = 4,
+  bool hasMore = true,
+  List<Map<String, dynamic>>? contents,
+  String type = 'content',
+  List<Map<String, dynamic>> days = const <Map<String, dynamic>>[],
+}) =>
     <String, dynamic>{
       'id': 'album-1',
       'ownerId': 'u1',
-      'type': 'content',
+      'type': type,
       'title': 'รวมคาเฟ่ลับย่านพระนคร',
       'destination': 'พระนคร, กรุงเทพฯ',
       'status': 'shared',
@@ -35,22 +43,11 @@ Map<String, dynamic> _tripJson({int totalImages = 4, bool hasMore = true}) =>
       'isSaved': false,
       'isLiked': false,
       'likeCount': 0,
-      'days': <dynamic>[],
-      'contents': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'title': 'เช้า',
-          'content': 'กาแฟร้านแรก',
-          'images': <Map<String, dynamic>>[
-            <String, dynamic>{
-              'mediaId': 'm-1',
-              'urls': <String, dynamic>{
-                'large': 'https://cdn.test/1-large.jpg',
-                'thumbnail': 'https://cdn.test/1-thumb.jpg',
-              },
-            },
+      'days': days,
+      'contents': contents ??
+          <Map<String, dynamic>>[
+            _section('เช้า', <String>['m-1']),
           ],
-        },
-      ],
       'createdAt': '2026-10-12T00:00:00.000Z',
       'updatedAt': '2026-10-12T00:00:00.000Z',
     };
@@ -82,6 +79,7 @@ Map<String, dynamic> _galleryPage({
 FakeAdapter _adapter({
   List<FakeReply>? gallery,
   Map<String, dynamic>? trip,
+  Map<String, List<FakeReply>> extra = const <String, List<FakeReply>>{},
 }) =>
     FakeAdapter(<String, List<FakeReply>>{
       'GET /trips/album-1': <FakeReply>[FakeReply(200, trip ?? _tripJson())],
@@ -89,7 +87,46 @@ FakeAdapter _adapter({
           <FakeReply>[
             FakeReply(200, _galleryPage(page: 1, ids: <String>['a', 'b'])),
           ],
+      ...extra,
     });
+
+/// What the share sheet would have been handed.
+final _shared = <ShareParams>[];
+
+/// A content section headed [title] with one picture per id.
+Map<String, dynamic> _section(String title, List<String> ids) =>
+    <String, dynamic>{
+      'title': title,
+      'content': '',
+      'images': <Map<String, dynamic>>[
+        for (final id in ids)
+          <String, dynamic>{
+            'mediaId': id,
+            'urls': <String, dynamic>{
+              'large': 'https://cdn.test/$id-large.jpg',
+              'thumbnail': 'https://cdn.test/$id-thumb.jpg',
+            },
+          },
+      ],
+    };
+
+/// A post written under อาหาร and เที่ยว, plus a heading with no picture
+/// (no chip) and an untitled one (named by its place).
+FakeAdapter _sectionedAdapter() => _adapter(
+      trip: _tripJson(contents: [
+        _section('อาหาร', <String>['f1', 'f2', 'f3', 'f4']),
+        _section('เที่ยว', <String>['t1', 't2', 't3', 't4', 't5', 't6']),
+        _section('การเดินทาง', <String>[]),
+        _section('', <String>['u1']),
+      ]),
+    );
+
+int _tiles(WidgetTester tester) => find
+    .byWidgetPredicate(
+      (w) => w is CoverImage && w.source.contains('-thumb.jpg'),
+    )
+    .evaluate()
+    .length;
 
 Widget _harness(FakeAdapter adapter) {
   return ProviderScope(
@@ -97,6 +134,8 @@ Widget _harness(FakeAdapter adapter) {
       plunoApiProvider.overrideWith((ref) async => fakeApi(adapter)),
       authSessionProvider
           .overrideWith((ref) => AuthController(AuthSession.demo)),
+      shareSheetProvider
+          .overrideWithValue((params) async => _shared.add(params)),
     ],
     child: MaterialApp.router(
       routerConfig: GoRouter(
@@ -140,8 +179,8 @@ void main() {
     // Two tiles from the gallery — the single picture embedded in `contents`
     // is not what the grid is built from.
     expect(find.byType(CoverImage), findsWidgets);
-    final gallery = adapter.requests
-        .firstWhere((r) => r.path == '/trips/album-1/media');
+    final gallery =
+        adapter.requests.firstWhere((r) => r.path == '/trips/album-1/media');
     expect(gallery.queryParameters['page'], 1);
     expect(gallery.queryParameters['limit'], albumGalleryPageSize);
   });
@@ -278,25 +317,210 @@ void main() {
     _phone(tester);
 
     await tester.pumpWidget(_harness(FakeAdapter(<String, List<FakeReply>>{
-      'GET /trips/album-1': <FakeReply>[const FakeReply(500, <String, dynamic>{})],
+      'GET /trips/album-1': <FakeReply>[
+        const FakeReply(500, <String, dynamic>{})
+      ],
     })));
     await tester.pumpAndSettle();
 
     expect(find.text('เปิดอัลบั้มไม่สำเร็จ'), findsOneWidget);
   });
 
-  testWidgets('the actions with no API behind them say so', (tester) async {
+  testWidgets('Share hands the album link to the share sheet', (tester) async {
     _phone(tester);
+    _shared.clear();
+    final adapter = _adapter(extra: <String, List<FakeReply>>{
+      'POST /trips/album-1/share': <FakeReply>[
+        FakeReply(201, <String, dynamic>{
+          'id': 'share-1',
+          'shareUrl': 'https://paigun-punguide.vercel.app/shared-trips/tok',
+          'shareToken': 'tok',
+          'accessLevel': 'view',
+          'isActive': true,
+        }),
+      ],
+    });
 
-    await tester.pumpWidget(_harness(_adapter()));
+    await tester.pumpWidget(_harness(adapter));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Share Album'));
-    await tester.pump();
-    expect(find.text('แชร์อัลบั้มยังไม่เปิดใช้งาน'), findsOneWidget);
+    // The old design's actions are gone.
+    expect(find.text('Share Album'), findsNothing);
+    expect(find.text('Select'), findsNothing);
 
-    await tester.tap(find.text('Select'));
-    await tester.pump();
-    expect(find.text('เลือกรูปยังไม่เปิดใช้งาน'), findsOneWidget);
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+    expect(find.text('แชร์ไปแอปอื่น'), findsOneWidget);
+    await tester.tap(find.text('อื่น ๆ'));
+    await tester.pumpAndSettle();
+
+    expect(_paths(adapter), contains('POST /trips/album-1/share'));
+    expect(_shared, hasLength(1));
+    expect(
+      _shared.single.text,
+      'รวมคาเฟ่ลับย่านพระนคร\n'
+      'https://paigun-punguide.vercel.app/shared-trips/tok',
+    );
+  });
+
+  testWidgets('a failed share link says so', (tester) async {
+    _phone(tester);
+    _shared.clear();
+
+    await tester.pumpWidget(_harness(_adapter(extra: <String, List<FakeReply>>{
+      'POST /trips/album-1/share': <FakeReply>[
+        const FakeReply(500, <String, dynamic>{}),
+      ],
+    })));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Share'));
+    await tester.pumpAndSettle();
+
+    expect(_shared, isEmpty);
+    expect(find.text('สร้างลิงก์แชร์ไม่สำเร็จ ลองอีกครั้ง'), findsOneWidget);
+  });
+
+  testWidgets("the chips are the post's own headings", (tester) async {
+    _phone(tester);
+
+    await tester.pumpWidget(_harness(_sectionedAdapter()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ทั้งหมด (4)'), findsOneWidget);
+    expect(find.text('อาหาร (4)'), findsOneWidget);
+    expect(find.text('เที่ยว (6)'), findsOneWidget);
+    expect(find.text('หัวข้อที่ 4 (1)'), findsOneWidget);
+    // A heading with no picture gets no chip.
+    expect(find.textContaining('การเดินทาง'), findsNothing);
+
+    // ทั้งหมด is the gallery, not the sections: its two pictures.
+    expect(_tiles(tester), 2);
+
+    await tester.tap(find.text('อาหาร (4)'));
+    await tester.pumpAndSettle();
+    // The section's own pictures, complete without paging the gallery.
+    expect(_tiles(tester), 4);
+
+    // The test font is wide enough to push later chips off a phone; the row
+    // scrolls sideways for exactly that.
+    await tester.ensureVisible(find.text('เที่ยว (6)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เที่ยว (6)'));
+    await tester.pumpAndSettle();
+    expect(_tiles(tester), 6);
+
+    await tester.ensureVisible(find.text('ทั้งหมด (4)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ทั้งหมด (4)'));
+    await tester.pumpAndSettle();
+    expect(_tiles(tester), 2);
+  });
+
+  testWidgets('a trip with no written sections shows only ทั้งหมด',
+      (tester) async {
+    _phone(tester);
+
+    await tester.pumpWidget(_harness(_adapter(
+      trip: _tripJson(contents: <Map<String, dynamic>>[]),
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ทั้งหมด (4)'), findsOneWidget);
+    expect(find.textContaining('(1)'), findsNothing);
+  });
+
+  testWidgets('a plan sorts its pictures into its days', (tester) async {
+    _phone(tester);
+
+    Map<String, dynamic> photo(String id, {int? day, String? stop}) =>
+        <String, dynamic>{
+          'id': id,
+          'isCover': false,
+          if (day != null) 'dayNumber': day,
+          if (stop != null) 'sourceActivityId': stop,
+          'urls': <String, dynamic>{
+            'large': 'https://cdn.test/$id-large.jpg',
+            'thumbnail': 'https://cdn.test/$id-thumb.jpg',
+          },
+        };
+    Map<String, dynamic> day(int n, List<String> stops) => <String, dynamic>{
+          'id': 'day-$n',
+          'dayNumber': n,
+          'date': '',
+          'activities': [
+            for (final stop in stops)
+              <String, dynamic>{
+                'id': stop,
+                'time': '',
+                'title': stop,
+                'category': 'food',
+                'order': 0,
+                'cost': 0,
+              },
+          ],
+        };
+
+    await tester.pumpWidget(_harness(_adapter(
+      trip: _tripJson(
+        type: 'plan_trip',
+        totalImages: 5,
+        hasMore: false,
+        contents: <Map<String, dynamic>>[],
+        days: [
+          day(1, <String>['s1']),
+          day(2, <String>['s2']),
+          day(3, <String>['s3']),
+        ],
+      ),
+      gallery: <FakeReply>[
+        FakeReply(200, <String, dynamic>{
+          'tripId': 'album-1',
+          'total': 5,
+          'page': 1,
+          'limit': albumGalleryPageSize,
+          'items': [
+            // Day 2 by the gallery's own dayNumber, twice.
+            photo('a', day: 2),
+            photo('b', day: 2),
+            // Day 1 by the stop it was filed against.
+            photo('c', stop: 's1'),
+            // Tied to no day: only under ทั้งหมด.
+            photo('d'),
+            photo('e', stop: 'gone'),
+          ],
+        }),
+      ],
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ทั้งหมด (5)'), findsOneWidget);
+    expect(find.text('วันที่ 1 (1)'), findsOneWidget);
+    expect(find.text('วันที่ 2 (2)'), findsOneWidget);
+    // Day 3 has no picture, so no chip.
+    expect(find.textContaining('วันที่ 3'), findsNothing);
+    expect(_tiles(tester), 5);
+
+    await tester.ensureVisible(find.text('วันที่ 2 (2)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('วันที่ 2 (2)'));
+    await tester.pumpAndSettle();
+    expect(_tiles(tester), 2);
+  });
+
+  testWidgets('headings that share a title share a chip', (tester) async {
+    _phone(tester);
+
+    await tester.pumpWidget(_harness(_adapter(
+      trip: _tripJson(contents: [
+        _section('อาหาร', <String>['f1', 'f2']),
+        _section('เที่ยว', <String>['t1']),
+        _section('อาหาร', <String>['f3']),
+      ]),
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.text('อาหาร (3)'), findsOneWidget);
+    expect(find.text('เที่ยว (1)'), findsOneWidget);
   });
 }

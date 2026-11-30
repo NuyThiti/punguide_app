@@ -8,8 +8,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/api/api_providers.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../data/photo_zoom_cropper.dart';
 import '../../domain/models/post_draft.dart';
 import '../../domain/services/trip_photo_grouper.dart';
+import '../../../location_access/presentation/providers/location_providers.dart';
 import '../providers/place_pin_providers.dart';
 import '../../../../shared/widgets/cover_image.dart';
 import '../../../../shared/widgets/full_image_viewer.dart';
@@ -64,20 +66,36 @@ class _PostPhotoReviewPage extends ConsumerStatefulWidget {
 }
 
 class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
-  late final _photos = widget.initialPhotos.map((file) => (file: file, camera: false)).toList();
+  late final _photos =
+      widget.initialPhotos.map((file) => (file: file, camera: false)).toList();
   final Map<String, TripPhoto> _metadata = {};
   PostPlace? _place;
+
+  /// A place offered but not yet taken — from a photo's own GPS, or else the
+  /// nearest place to where the traveller is. Shown under the location row
+  /// and only becomes [_place] once they confirm it.
+  PostPlace? _suggested;
+  bool _suggestedFromPhoto = false;
+
+  /// "Not this one" — nothing gets offered again on this screen.
+  bool _suggestionDismissed = false;
   int _mainIndex = 0;
   int? _coverIndex;
-  double _zoom = 1;
+
+  /// Each photo's own zoom, by path — switching photos keeps it, and the
+  /// photos left past 1 are cropped to it when the traveller moves on.
+  final Map<String, double> _zooms = {};
   bool _picking = false;
+  bool _finishing = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _readMetadataAndMaybeSuggestPlace(widget.initialPhotos);
+      if (!mounted) return;
+      _readMetadataAndMaybeSuggestPlace(widget.initialPhotos);
+      _suggestNearMe();
     });
   }
 
@@ -110,7 +128,8 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
       });
       await _readMetadataAndMaybeSuggestPlace(fresh);
     } catch (_) {
-      if (mounted) setState(() => _error = 'เลือกรูปไม่สำเร็จ กรุณาลองอีกครั้ง');
+      if (mounted)
+        setState(() => _error = 'เลือกรูปไม่สำเร็จ กรุณาลองอีกครั้ง');
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -130,7 +149,7 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
         // No metadata for this one; the rest still get a chance.
       }
     }
-    if (!mounted || _place != null || located == null) return;
+    if (!mounted || !_canSuggest || located == null) return;
     try {
       final api = await ref.read(plunoApiProvider.future);
       final nearby = await api.places.suggest(
@@ -139,23 +158,107 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
         radiusMeters: 150,
         limit: 1,
       );
-      if (!mounted || _place != null || nearby.isEmpty) return;
-      setState(() => _place = postPlaceFromSearchResult(nearby.first));
+      if (!mounted || !_canSuggest || nearby.isEmpty) return;
+      // Where the photo was taken beats where the traveller is now.
+      setState(() {
+        _suggested = postPlaceFromSearchResult(nearby.first);
+        _suggestedFromPhoto = true;
+      });
     } catch (_) {
       // Still just a hint; no worse than the photo carrying no GPS at all.
     }
   }
 
+  bool get _canSuggest => _place == null && !_suggestionDismissed;
+
+  /// The nearest place to the traveller's own position, offered (never set)
+  /// as soon as the screen opens. Quietly does nothing without a position.
+  Future<void> _suggestNearMe() async {
+    try {
+      await ref.read(locationFixProvider.notifier).ensureFix();
+    } catch (_) {
+      // No fresher reading; whatever origin there already is still works.
+    }
+    if (!mounted || !_canSuggest || _suggested != null) return;
+    final origin = ref.read(placePinOriginProvider);
+    if (origin == null) return;
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      final nearby = await api.places.suggest(
+        latitude: origin.lat,
+        longitude: origin.lng,
+        radiusMeters: 1000,
+        limit: 1,
+      );
+      if (!mounted || !_canSuggest || _suggested != null || nearby.isEmpty) {
+        return;
+      }
+      setState(() {
+        _suggested = postPlaceFromSearchResult(nearby.first);
+        _suggestedFromPhoto = false;
+      });
+    } catch (_) {
+      // Just a hint — the Add Location row is still there.
+    }
+  }
+
+  void _confirmSuggestion() {
+    final place = _suggested;
+    if (place == null) return;
+    setState(() {
+      _place = place;
+      _suggested = null;
+    });
+  }
+
+  void _dismissSuggestion() => setState(() {
+        _suggested = null;
+        _suggestionDismissed = true;
+      });
+
+  /// Neither way into the composer goes on without a place: the dialog says
+  /// so and its "เพิ่มสถานที่" opens the same picker as the Add Location row.
+  /// True once a place is set, so the tapped button carries on by itself.
+  Future<bool> _askForLocation() async {
+    final add = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('กรุณาเพิ่มสถานที่'),
+        content:
+            const Text('ระบุสถานที่ของรูปเหล่านี้ก่อน เพื่อไปขั้นตอนถัดไป'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('ยกเลิก'),
+          ),
+          FilledButton(
+            style:
+                FilledButton.styleFrom(backgroundColor: AppColors.postPurple),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('เพิ่มสถานที่'),
+          ),
+        ],
+      ),
+    );
+    if (add != true || !mounted) return false;
+    await _pickLocation();
+    return mounted && _place != null;
+  }
+
   Future<void> _pickLocation() async {
     final place = await showPlacePinPicker(context, hasPlace: _place != null);
     if (!mounted || place == null) return;
-    setState(() => _place = place == clearedPlacePin ? null : place);
+    setState(() {
+      _place = place == clearedPlacePin ? null : place;
+      if (_place != null) _suggested = null;
+    });
   }
 
   void _removePhoto(int index) {
     setState(() {
       final removed = _photos.removeAt(index);
       _metadata.remove(removed.file.path);
+      _zooms.remove(removed.file.path);
       if (_coverIndex != null) {
         if (_coverIndex == index) {
           _coverIndex = null;
@@ -166,7 +269,6 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
       if (_mainIndex >= _photos.length) {
         _mainIndex = _photos.isEmpty ? 0 : _photos.length - 1;
       }
-      _zoom = 1;
     });
     // Nothing left to review — back to wherever the picker was opened from.
     if (_photos.isEmpty && mounted) Navigator.of(context).pop();
@@ -175,7 +277,6 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
   void _selectMain(int index) {
     setState(() {
       _mainIndex = index;
-      _zoom = 1;
     });
   }
 
@@ -184,13 +285,49 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
   /// way it always has once the post is actually being written.
   void _markCover() => setState(() => _coverIndex = _mainIndex);
 
-  void _finish(bool useAi) {
-    if (_photos.isEmpty) return;
+  double get _zoom => _zooms[_photos[_mainIndex].file.path] ?? 1;
+
+  set _zoom(double value) => _zooms[_photos[_mainIndex].file.path] = value;
+
+  Future<void> _finish(bool useAi) async {
+    if (_photos.isEmpty || _finishing) return;
+    if (_place == null && !await _askForLocation()) return;
+    setState(() => _finishing = true);
+    final files = <XFile>[];
+    final metadata = <String, TripPhoto>{};
+    for (final photo in _photos) {
+      final zoom = _zooms[photo.file.path] ?? 1;
+      if (zoom <= 1.001) {
+        files.add(photo.file);
+        continue;
+      }
+      try {
+        final cropped = await cropToZoom(photo.file.path,
+            frameAspect: _frameAspect, zoom: zoom);
+        files.add(XFile(cropped));
+        // The PNG has no EXIF; hand the original's capture time and GPS on.
+        final original = _metadata[photo.file.path];
+        if (original != null) {
+          metadata[cropped] = TripPhoto(cropped,
+              takenAt: original.takenAt,
+              captureTimestamp: original.captureTimestamp,
+              latitude: original.latitude,
+              longitude: original.longitude);
+        }
+      } catch (_) {
+        // Couldn't decode it here — the uncropped photo is still better
+        // than dropping it.
+        files.add(photo.file);
+      }
+    }
+    if (!mounted) return;
+    setState(() => _finishing = false);
     Navigator.of(context).pop(PostReviewChoice(
       selection: PhotoImportSelection(
-        _photos.map((p) => p.file).toList(),
+        files,
         _place,
         _photos.every((p) => p.camera),
+        metadata: metadata,
       ),
       useAi: useAi,
     ));
@@ -216,6 +353,16 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
                       child:
                           ResolvedPlaceRow(place: _place, onTap: _pickLocation),
                     ),
+                    if (_place == null && _suggested != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
+                        child: _PlaceSuggestion(
+                          place: _suggested!,
+                          fromPhoto: _suggestedFromPhoto,
+                          onConfirm: _confirmSuggestion,
+                          onDismiss: _dismissSuggestion,
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     _FullBleedPhoto(
                       path: _photos[_mainIndex].file.path,
@@ -256,7 +403,7 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
               ),
             ),
             _ReviewActionBar(
-              hasPhotos: _photos.isNotEmpty,
+              hasPhotos: _photos.isNotEmpty && !_finishing,
               onUseAi: () => _finish(true),
               onUseManual: () => _finish(false),
             ),
@@ -264,6 +411,91 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
         ),
       );
 }
+
+/// A place offered for the post — "ใช่ที่นี่ไหม?" with its name, and a
+/// confirm button; the × turns the offer down.
+class _PlaceSuggestion extends StatelessWidget {
+  const _PlaceSuggestion({
+    required this.place,
+    required this.fromPhoto,
+    required this.onConfirm,
+    required this.onDismiss,
+  });
+
+  final PostPlace place;
+  final bool fromPhoto;
+  final VoidCallback onConfirm;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = place.subtitle;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: AppColors.postDraftBg,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Icon(fromPhoto ? Icons.photo_outlined : Icons.near_me_outlined,
+              size: 20, color: AppColors.postPurple),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  fromPhoto ? 'สถานที่จากรูป' : 'สถานที่ใกล้คุณ',
+                  style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  place.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+                if (subtitle.isNotEmpty)
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(color: AppColors.muted, fontSize: 12),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: onConfirm,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.postPurple,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              minimumSize: const Size(0, 34),
+              visualDensity: VisualDensity.compact,
+            ),
+            child: const Text('ยืนยัน'),
+          ),
+          IconButton(
+            onPressed: onDismiss,
+            tooltip: 'ไม่ใช่ที่นี่',
+            icon: const Icon(Icons.close, size: 18),
+            color: AppColors.muted,
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Width over height of the photo frame — what a zoom is cropped to.
+const _frameAspect = 1.1;
 
 Future<TripPhoto> _readPhoto((Uint8List, String) input) =>
     readTripPhoto(input.$1, input.$2);
@@ -285,7 +517,7 @@ class _FullBleedPhoto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AspectRatio(
-      aspectRatio: 1.1,
+      aspectRatio: _frameAspect,
       child: ClipRect(
         child: Stack(
           fit: StackFit.expand,
@@ -493,8 +725,8 @@ class _AddTile extends StatelessWidget {
         onTap: busy ? null : onTap,
         borderRadius: BorderRadius.circular(12),
         child: CustomPaint(
-          painter: const PostDashedBorder(
-              color: AppColors.postDashed, radius: 12),
+          painter:
+              const PostDashedBorder(color: AppColors.postDashed, radius: 12),
           child: SizedBox.square(
             dimension: _PhotoStrip._tile,
             child: Center(
@@ -644,7 +876,8 @@ class _ReviewHeader extends StatelessWidget {
                     onTap: onSetCover,
                     borderRadius: BorderRadius.circular(20),
                     child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 14, vertical: 9),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

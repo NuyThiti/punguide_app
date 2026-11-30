@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/api/models/trip_content.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -625,15 +626,42 @@ class _PostBlockContentItem extends StatelessWidget {
             ),
             const _Hairline(),
             const SizedBox(height: 14),
-            _DetailsCard(
-              details: item.details,
-              onOpen: () => _showDetailsSheet(context, locationPinned: pinned),
-              onEdit: (detail) => onExtra(switch (detail) {
-                PostSpotDetail.time => PostSpotExtra.recommendTime,
-                PostSpotDetail.transport => PostSpotExtra.howToGetHere,
-                PostSpotDetail.hack => PostSpotExtra.tripHack,
-                PostSpotDetail.contact => PostSpotExtra.contact,
-              }),
+            // Shortcuts for the two things a spot most often still needs,
+            // beside the details card that holds everything else.
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PostAddChip.tile(
+                  asset: 'assets/icons/add_photo_alternate.svg',
+                  tooltip: 'รูปภาพ',
+                  label: 'รูปภาพ',
+                  onTap: onPickImage,
+                ),
+                const SizedBox(width: 8),
+                // Once a place is pinned its own row says where; the
+                // shortcut has nothing left to add.
+                if (!pinned) ...[
+                  PostAddChip.tile(
+                    asset: 'assets/icons/location_pin.svg',
+                    tooltip: 'Add Location',
+                    label: 'สถานที่',
+                    onTap: onPickPlace,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: _DetailsCard(
+                    details: item.details,
+                    onOpen: () => _showDetailsSheet(context),
+                    onEdit: (detail) => onExtra(switch (detail) {
+                      PostSpotDetail.time => PostSpotExtra.recommendTime,
+                      PostSpotDetail.transport => PostSpotExtra.howToGetHere,
+                      PostSpotDetail.hack => PostSpotExtra.tripHack,
+                      PostSpotDetail.contact => PostSpotExtra.contact,
+                    }),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -641,11 +669,9 @@ class _PostBlockContentItem extends StatelessWidget {
     );
   }
 
-  /// "รายละเอียดสถานที่" — every "add something" row this item still has on
-  /// offer, in a sheet. Each closes the sheet before running, since most open
-  /// a sheet of their own.
-  Future<void> _showDetailsSheet(BuildContext context,
-      {required bool locationPinned}) {
+  /// "รายละเอียดสถานที่" — the four detail rows, in a sheet. Each closes the
+  /// sheet before running, since each opens an editor sheet of its own.
+  Future<void> _showDetailsSheet(BuildContext context) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -660,10 +686,7 @@ class _PostBlockContentItem extends StatelessWidget {
         return ComposerSheet(
           title: 'รายละเอียดสถานที่',
           child: _ItemExtrasRow(
-            onPickImage: () => run(onPickImage),
-            onPickPlace: () => run(onPickPlace),
             onExtra: (extra) => run(() => onExtra(extra)),
-            locationPinned: locationPinned,
             details: item.details,
           ),
         );
@@ -1338,73 +1361,31 @@ class _SheetGrabber extends StatelessWidget {
   }
 }
 
-/// One item's own "+ something" rows, shown in the รายละเอียดสถานที่ sheet:
-/// a photo, the location, then when to go, how to get there, who to call,
-/// and the one tip worth passing on.
-///
-/// Each of the five (location, time, transport, contact, hack) drops off the
-/// list the moment it has an answer — the details card already shows it as
-/// its own tappable row. The photo row stays: a spot takes more than one
-/// picture.
+/// The รายละเอียด pill's sheet: when to go, how to get there, who to call,
+/// and the one tip worth passing on. All four stay listed — a filled one
+/// shows its answer under its name and opens its editor again.
 class _ItemExtrasRow extends StatelessWidget {
-  const _ItemExtrasRow({
-    required this.onPickImage,
-    required this.onPickPlace,
-    required this.onExtra,
-    required this.locationPinned,
-    required this.details,
-  });
+  const _ItemExtrasRow({required this.onExtra, required this.details});
 
-  final VoidCallback onPickImage;
-  final VoidCallback onPickPlace;
   final ValueChanged<PostSpotExtra> onExtra;
-  final bool locationPinned;
   final PostSpotDetails details;
 
   @override
   Widget build(BuildContext context) {
-    final rows = <PostAddChip>[
-      PostAddChip(
-        icon: Icons.add_photo_alternate_outlined,
-        label: 'รูปภาพ',
-        tooltip: 'รูปภาพ',
-        onTap: onPickImage,
-      ),
-      if (!locationPinned)
+    PostAddChip row(IconData icon, PostSpotExtra extra, bool filled) =>
         PostAddChip(
-          icon: Icons.location_on_outlined,
-          label: 'เพิ่มตำแหน่ง',
-          tooltip: 'Add Location',
-          onTap: onPickPlace,
-        ),
-      if (!details.hasTime)
-        PostAddChip(
-          icon: Icons.schedule,
-          label: PostSpotExtra.recommendTime.label,
-          tooltip: PostSpotExtra.recommendTime.label,
-          onTap: () => onExtra(PostSpotExtra.recommendTime),
-        ),
-      if (!details.hasTransport)
-        PostAddChip(
-          icon: Icons.directions_car_outlined,
-          label: PostSpotExtra.howToGetHere.label,
-          tooltip: PostSpotExtra.howToGetHere.label,
-          onTap: () => onExtra(PostSpotExtra.howToGetHere),
-        ),
-      if (!details.hasContact)
-        PostAddChip(
-          icon: Icons.call_outlined,
-          label: PostSpotExtra.contact.label,
-          tooltip: PostSpotExtra.contact.label,
-          onTap: () => onExtra(PostSpotExtra.contact),
-        ),
-      if (!details.hasHack)
-        PostAddChip(
-          icon: Icons.info_outline,
-          label: PostSpotExtra.tripHack.label,
-          tooltip: PostSpotExtra.tripHack.label,
-          onTap: () => onExtra(PostSpotExtra.tripHack),
-        ),
+          icon: icon,
+          label: extra.label,
+          tooltip: extra.label,
+          done: filled,
+          onTap: () => onExtra(extra),
+        );
+    final rows = [
+      row(Icons.schedule, PostSpotExtra.recommendTime, details.hasTime),
+      row(Icons.directions_car_outlined, PostSpotExtra.howToGetHere,
+          details.hasTransport),
+      row(Icons.call_outlined, PostSpotExtra.contact, details.hasContact),
+      row(Icons.info_outline, PostSpotExtra.tripHack, details.hasHack),
     ];
 
     return Column(
@@ -1424,19 +1405,62 @@ class _ItemExtrasRow extends StatelessWidget {
 class PostAddChip extends StatelessWidget {
   const PostAddChip({
     super.key,
-    required this.icon,
+    required IconData this.icon,
     required this.onTap,
     required this.tooltip,
     this.label,
-  });
+    this.done = false,
+  })  : tile = false,
+        asset = null;
 
-  final IconData icon;
+  /// A dashed square beside the details card — the รูปภาพ and สถานที่
+  /// shortcuts — drawing [asset] (an SVG) in place of an icon.
+  const PostAddChip.tile({
+    super.key,
+    required String this.asset,
+    required this.onTap,
+    required this.tooltip,
+    this.label,
+  })  : icon = null,
+        tile = true,
+        done = false;
+
+  final IconData? icon;
+  final String? asset;
   final String? label;
   final String tooltip;
   final VoidCallback onTap;
+  final bool tile;
+
+  /// A row whose answer is already in — a check in place of the chevron.
+  final bool done;
 
   @override
   Widget build(BuildContext context) {
+    if (tile) {
+      return Tooltip(
+        message: tooltip,
+        child: Semantics(
+          button: true,
+          label: label ?? tooltip,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: CustomPaint(
+              painter: const PostDashedBorder(
+                  radius: 12, color: AppColors.postDashed),
+              child: SizedBox(
+                width: 52,
+                height: 56,
+                child: Center(
+                  child: SvgPicture.asset(asset!, width: 18, height: 18),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Tooltip(
       message: tooltip,
       child: Semantics(
@@ -1450,7 +1474,7 @@ class PostAddChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Row(
                 children: [
-                  Icon(icon, size: 18, color: AppColors.postPurple),
+                  Icon(icon!, size: 18, color: AppColors.postPurple),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -1462,8 +1486,11 @@ class PostAddChip extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const Icon(Icons.chevron_right,
-                      size: 20, color: AppColors.muted),
+                  done
+                      ? const Icon(Icons.check_circle,
+                          size: 20, color: AppColors.postPurple)
+                      : const Icon(Icons.chevron_right,
+                          size: 20, color: AppColors.muted),
                 ],
               ),
             ),
@@ -1492,7 +1519,7 @@ class _DetailsCard extends StatelessWidget {
     'รายละเอียด',
     style: TextStyle(
       color: AppColors.postPurple,
-      fontSize: 17,
+      fontSize: 14,
       fontWeight: FontWeight.w800,
     ),
   );
@@ -1502,12 +1529,12 @@ class _DetailsCard extends StatelessWidget {
     final empty = details.isEmpty;
     return Material(
       color: AppColors.postDraftBg,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onOpen,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 14, 12, empty ? 14 : 12),
+          padding: EdgeInsets.fromLTRB(13, 12, 9, empty ? 12 : 9),
           child: empty ? _emptyContent() : _filledContent(),
         ),
       ),
@@ -1517,33 +1544,33 @@ class _DetailsCard extends StatelessWidget {
   Widget _emptyContent() {
     return Row(
       children: [
-        const Icon(Icons.playlist_add, size: 28, color: AppColors.postPurple),
-        const SizedBox(width: 14),
+        const Icon(Icons.playlist_add, size: 23, color: AppColors.postPurple),
+        const SizedBox(width: 11),
         const Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _title,
-              SizedBox(height: 2),
+              SizedBox(height: 1),
               Text(
                 'เวลาทำการ วิธีเดินทาง ช่องทางติดต่อ เคล็ดลับการเที่ยว',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: AppColors.muted, fontSize: 12),
+                style: TextStyle(color: AppColors.muted, fontSize: 11),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 7),
         Container(
-          width: 34,
-          height: 34,
+          width: 28,
+          height: 28,
           decoration: const BoxDecoration(
             color: Colors.white,
             shape: BoxShape.circle,
           ),
           child: const Icon(Icons.chevron_right,
-              size: 22, color: AppColors.foreground),
+              size: 18, color: AppColors.foreground),
         ),
       ],
     );
@@ -1556,8 +1583,8 @@ class _DetailsCard extends StatelessWidget {
         Row(
           children: [
             const Icon(Icons.playlist_add,
-                size: 28, color: AppColors.postPurple),
-            const SizedBox(width: 10),
+                size: 23, color: AppColors.postPurple),
+            const SizedBox(width: 8),
             const Expanded(child: _title),
             Material(
               color: Colors.white,
@@ -1566,7 +1593,7 @@ class _DetailsCard extends StatelessWidget {
                 onTap: onOpen,
                 customBorder: const StadiumBorder(),
                 child: const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 10, 8),
+                  padding: EdgeInsets.fromLTRB(13, 6, 8, 6),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1574,13 +1601,13 @@ class _DetailsCard extends StatelessWidget {
                         'แก้ไข',
                         style: TextStyle(
                           color: AppColors.foreground,
-                          fontSize: 14,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(width: 2),
+                      SizedBox(width: 1),
                       Icon(Icons.chevron_right,
-                          size: 20, color: AppColors.foreground),
+                          size: 16, color: AppColors.foreground),
                     ],
                   ),
                 ),
@@ -1588,12 +1615,12 @@ class _DetailsCard extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 9),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(13),
           ),
           child: PostSpotDetailRows(details: details, onEdit: onEdit),
         ),

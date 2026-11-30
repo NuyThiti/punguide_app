@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -17,7 +18,9 @@ import '../../../shared/formatting/spot_detail_text.dart';
 import '../../../shared/widgets/app_frame.dart';
 import '../../location_access/data/location_sync.dart';
 import '../domain/models/post_draft.dart';
+import 'providers/photo_library_providers.dart';
 import 'providers/place_pin_providers.dart';
+import 'widgets/photo_library_picker_screen.dart';
 import 'widgets/add_spot_menu.dart';
 import 'widgets/ai_generating_overlay.dart';
 import 'widgets/create_post_header.dart';
@@ -225,6 +228,10 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   /// card's pin — see that method — but that copy lives in `_postPlace`, not
   /// here.
   UserLocation? _accountFix;
+
+  /// The place near the traveller, offered on the identity card when the post
+  /// has no place yet. Only becomes `_postPlace` once they tap ยืนยัน.
+  PostPlace? _placeSuggestion;
   final Set<String> _uncertainUploads = {},
       _legacyUrls = {},
       _unavailablePaths = {};
@@ -436,11 +443,27 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     final fix = await ref.read(locationSyncProvider).pull();
     if (!mounted) return;
     setState(() => _accountFix = fix);
-    if (fix == null || _placeAnswered) return;
+    if (fix == null || _placeAnswered || _postPlace != null) return;
     // Already one of our places — the account stores a `places` row, not a
-    // point — so it adopts as is, with no lookup to resolve it.
-    _adoptDraftPlace(postPlaceFromSearchResult(fix.place));
+    // point — so it is offered as is, with no lookup to resolve it. Offered,
+    // not set: the card asks the traveller to confirm it first.
+    setState(() => _placeSuggestion = postPlaceFromSearchResult(fix.place));
   }
+
+  /// ยืนยัน on the identity card's near-me offer — now it is their answer.
+  void _confirmPlaceSuggestion() {
+    final place = _placeSuggestion;
+    if (place == null) return;
+    setState(() {
+      _placeIsTheirs = true;
+      _placeSuggestedByDraft = false;
+      _fillPlace(place);
+      _placeSuggestion = null;
+    });
+    _saveLocal();
+  }
+
+  void _dismissPlaceSuggestion() => setState(() => _placeSuggestion = null);
 
   /// True once nothing more should be guessed about the post's place: the
   /// traveller answered it themselves, or a trip opened for editing already
@@ -668,8 +691,10 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     _saveLocal();
   }
 
-  /// [forcedSource] is the camera chip, which has already said where the photo
-  /// comes from; without it the source sheet asks.
+  /// The item's "รูปภาพ": our own New PunGuide picker — library grid with a
+  /// camera tile, several photos at once — capped at what the item and the
+  /// post still have room for. [forcedSource] is a caller that has already
+  /// said "camera"; it goes straight to the OS camera instead.
   Future<void> _pickPhoto(int index,
       [int itemIndex = 0, ImageSource? forcedSource]) async {
     final block = _blocks[index];
@@ -687,49 +712,68 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       _message('เพิ่มรูปได้สูงสุด 20 รูปต่อชุดข้อมูล');
       return;
     }
-    final source = forcedSource ?? await showPhotoSourceSheet(context);
-    if (source == null || !mounted) return;
+    final room = min(20 - item.imagePaths.length, 200 - _photoCount());
 
+    final List<XFile> images;
     try {
-      final image = await _picker.pickImage(source: source);
-      if (image == null ||
-          !mounted ||
-          !_blocks.contains(block) ||
-          !block.items.contains(item)) {
-        return;
-      }
-      TripPhoto? metadata;
-      try {
-        final read =
-            await compute(_readPhoto, (await image.readAsBytes(), image.path));
-        _photoMetadata[image.path] = read;
-        metadata = read;
-      } catch (_) {}
-      if (!mounted || !_blocks.contains(block) || !block.items.contains(item)) {
-        return;
-      }
-      setState(() {
-        item.imagePaths.add(image.path);
-        _syncCover();
-      });
-      // Uploads the moment it's picked — the server owns it by account until
-      // a save names its `mediaId`, so this needs no trip to exist yet. A
-      // failure here is never surfaced: the photo stays visible locally, and
-      // Save Draft/Share retry it themselves.
-      try {
-        final api = await ref.read(plunoApiProvider.future);
-        await _uploadPhoto(api, image.path, image.path);
-      } catch (_) {}
-      // A frame to settle on: nothing visible changes, but a save started
-      // right after this (or a test's `pumpAndSettle`) needs something to
-      // wait on besides a bare, otherwise-untracked `Future`.
-      if (mounted) setState(() {});
-      if (metadata != null && metadata.hasLocation) {
-        await _suggestPlaceFromPhoto(block, item, metadata);
+      if (forcedSource != null) {
+        final image = await _picker.pickImage(source: forcedSource);
+        images = [if (image != null) image];
+      } else {
+        images = await showPhotoLibraryPicker(
+              context,
+              source: ref.read(photoLibrarySourceProvider),
+              maxSelection: room,
+            ) ??
+            const [];
       }
     } catch (_) {
       // A denied permission, or no camera on the device.
       _message('เลือกรูปไม่สำเร็จ ลองอีกครั้ง');
+      return;
+    }
+    final picked = images.take(room).toList();
+    if (picked.isEmpty) return;
+    final metadata = <String, TripPhoto>{};
+    for (final image in picked) {
+      try {
+        metadata[image.path] =
+            await compute(_readPhoto, (await image.readAsBytes(), image.path));
+      } catch (_) {}
+    }
+    if (!mounted || !_blocks.contains(block) || !block.items.contains(item)) {
+      return;
+    }
+    // All of them on screen at once — uploads follow behind, never one
+    // photo appearing per finished upload.
+    _photoMetadata.addAll(metadata);
+    setState(() {
+      item.imagePaths.addAll(picked.map((image) => image.path));
+      _syncCover();
+    });
+    // Uploads the moment they're picked — the server owns them by account
+    // until a save names their `mediaId`, so this needs no trip to exist
+    // yet. A failure here is never surfaced: the photo stays visible
+    // locally, and Save Draft/Share retry it themselves.
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      for (final image in picked) {
+        if (!mounted) return;
+        try {
+          await _uploadPhoto(api, image.path, image.path);
+        } catch (_) {}
+      }
+    } catch (_) {}
+    // A frame to settle on: nothing visible changes, but a save started
+    // right after this (or a test's `pumpAndSettle`) needs something to
+    // wait on besides a bare, otherwise-untracked `Future`.
+    if (mounted) setState(() {});
+    final located = metadata.values.where((p) => p.hasLocation).firstOrNull;
+    if (located != null &&
+        mounted &&
+        _blocks.contains(block) &&
+        block.items.contains(item)) {
+      await _suggestPlaceFromPhoto(block, item, located);
     }
   }
 
@@ -1370,21 +1414,20 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     if (_arranging) return;
     final fromCamera = selection.fromCamera;
     final token = ++_arrangement;
-    setState(() {
-      _arranging = true;
-      if (selection.place != null) {
-        // Only a hint for the assistant, shown here for immediate feedback —
-        // not the traveller's final answer, so the draft's own resolved area
-        // is still free to replace it once generation comes back.
-        _fillPlace(selection.place!);
-        _placeSuggestedByDraft = true;
-      }
-    });
+    // The picked place goes to the assistant as a hint (`selectedPlace`
+    // below), never onto the identity card: that card's place starts as the
+    // near-me offer and is only set when the traveller confirms it.
+    setState(() => _arranging = true);
     try {
       final files = selection.files;
       final photos = <TripPhoto>[];
       for (final file in files) {
         if (!mounted || token != _arrangement) return;
+        final known = selection.metadata[file.path];
+        if (known != null) {
+          photos.add(known);
+          continue;
+        }
         try {
           final bytes = await file.readAsBytes();
           photos.add(await compute(_readPhoto, (bytes, file.path)));
@@ -1445,6 +1488,11 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     final photos = <TripPhoto>[];
     for (final file in selection.files) {
       if (!mounted) return;
+      final known = selection.metadata[file.path];
+      if (known != null) {
+        photos.add(known);
+        continue;
+      }
       try {
         final bytes = await file.readAsBytes();
         photos.add(await compute(_readPhoto, (bytes, file.path)));
@@ -1460,10 +1508,10 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     _photoMetadata.addEntries(photos.map((p) => MapEntry(p.path, p)));
     setState(() {
       _blocks.first.items.first.imagePaths.addAll(photos.map((p) => p.path));
+      // The spot takes the place picked on the review screen; the identity
+      // card does not — it starts from the near-me offer and waits for ยืนยัน.
       if (selection.place != null) {
         _blocks.first.items.first.place = selection.place;
-        _fillPlace(selection.place!);
-        _placeSuggestedByDraft = true;
       }
       _syncCover();
     });
@@ -2243,6 +2291,11 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                       about: _about,
                       onEditAbout: _editAbout,
                       place: _postPlace,
+                      suggestedPlace: _postPlace == null && !_placeAnswered
+                          ? _placeSuggestion
+                          : null,
+                      onConfirmSuggestedPlace: _confirmPlaceSuggestion,
+                      onDismissSuggestedPlace: _dismissPlaceSuggestion,
                     ),
                     const SizedBox(height: 10),
                     PostWarnings(
@@ -2410,7 +2463,8 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                     : _openAddSpotMenu,
                 onSaveDraft: _saveDraftAndClose,
                 onShare: _next,
-                canSaveDraft: !_publishing && !_arranging && _draft.isPublishable,
+                canSaveDraft:
+                    !_publishing && !_arranging && _draft.isPublishable,
                 canShare: !_publishing && !_arranging && _draft.isPublishable,
                 busy: _publishing || _arranging,
               ),

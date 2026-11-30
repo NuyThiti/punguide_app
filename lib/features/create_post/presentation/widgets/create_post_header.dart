@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/widgets/cover_image.dart';
@@ -27,7 +28,7 @@ class CreatePostHeader extends StatelessWidget {
     this.importing = false,
   });
 
-  /// "ให้ AI สร้างโพสจากรูป" under the bar. Null hides it.
+  /// "AI สร้างโพสจากรูป" under the bar. Null hides it.
   final VoidCallback? onCreateFromPhotos;
 
   /// That run is already going — the button shows a spinner instead.
@@ -69,7 +70,7 @@ class CreatePostHeader extends StatelessWidget {
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [Color(0x26000000), Color(0xF2000000)],
+                        colors: [Color(0x73000000), Color(0xD9000000)],
                       ),
                     ),
                   ),
@@ -139,6 +140,19 @@ class CreatePostHeader extends StatelessWidget {
   }
 }
 
+/// The bar's round buttons: a dark glass over the cover photo, as drawn.
+const _roundFill = Color(0x99000000);
+
+/// The design's photo-with-sparkle glyph (its drop shadow is left out —
+/// flutter_svg draws no filters).
+class _AiPhotoIcon extends StatelessWidget {
+  const _AiPhotoIcon();
+
+  @override
+  Widget build(BuildContext context) =>
+      SvgPicture.asset('assets/icons/ai_photo.svg', width: 26, height: 26);
+}
+
 /// The purple-to-lime pill that hands the spot's photos to the assistant.
 class _AiCreateButton extends StatelessWidget {
   const _AiCreateButton({required this.busy, required this.onTap});
@@ -149,7 +163,7 @@ class _AiCreateButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 42,
+      height: 46,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
         gradient: const LinearGradient(
@@ -179,16 +193,16 @@ class _AiCreateButton extends StatelessWidget {
                 : const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.auto_awesome, color: Colors.white, size: 18),
-                      SizedBox(width: 8),
+                      _AiPhotoIcon(),
+                      SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          'ให้ AI สร้างโพสจากรูป',
+                          'AI สร้างโพสจากรูป',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 17,
+                            fontSize: 16,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -212,7 +226,7 @@ class _RoundBackButton extends StatelessWidget {
     return Tooltip(
       message: 'ปิด',
       child: Material(
-        color: Colors.white,
+        color: _roundFill,
         shape: const CircleBorder(),
         child: InkWell(
           onTap: onTap,
@@ -223,7 +237,7 @@ class _RoundBackButton extends StatelessWidget {
             child: Icon(
               Icons.chevron_left,
               size: 26,
-              color: AppColors.foreground,
+              color: Colors.white,
             ),
           ),
         ),
@@ -249,7 +263,7 @@ class _RoundAction extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: Colors.white24,
+        color: _roundFill,
         shape: const CircleBorder(),
         child: InkWell(
           onTap: onTap,
@@ -279,7 +293,7 @@ class _CoverMenuButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white24,
+      color: _roundFill,
       shape: const CircleBorder(),
       child: PopupMenuButton<_CoverMenuAction>(
         tooltip: 'รูปหน้าปก',

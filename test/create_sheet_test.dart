@@ -11,11 +11,14 @@ import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/router/app_router.dart';
 import 'package:pluno/features/create_post/domain/services/photo_library_source.dart';
 import 'package:pluno/features/create_post/presentation/create_post_screen.dart';
+import 'package:pluno/features/create_post/domain/models/post_draft.dart';
 import 'package:pluno/features/create_post/presentation/providers/photo_library_providers.dart';
+import 'package:pluno/features/create_post/presentation/providers/place_pin_providers.dart';
 import 'package:pluno/features/create_puntok/presentation/create_puntok_screen.dart';
 import 'package:pluno/features/home/presentation/home_screen.dart';
 import 'package:pluno/shared/widgets/create_sheet.dart';
 
+import 'support/fake_api.dart';
 import 'support/home_feed_fixtures.dart';
 
 /// One fixed photo — no EXIF, no network round trip. The review screen tries
@@ -75,6 +78,29 @@ Widget _opener(void Function(CreateAction?) onResult) {
 /// these tests, so waiting for "no more frames scheduled" would hang. A
 /// handful of timed pumps is enough for the route transition and the
 /// microtask chain between the review screen's pop and `goNamed` to settle.
+/// One nearby place for the review screen's place picker, so the location
+/// it insists on can be given without the network.
+class _OneNearbyPlace extends NearbyPlacePinsNotifier {
+  @override
+  Future<List<PostPlace>> build() async =>
+      const [PostPlace(id: 'place-1', name: 'วัดพระแก้ว')];
+}
+
+final _nearbyOverride =
+    nearbyPlacePinsProvider.overrideWith(_OneNearbyPlace.new);
+final _originOverride =
+    placePinOriginProvider.overrideWithValue((lat: 13.75, lng: 100.49));
+
+/// The review screen's CTAs ask for a place first: answers the alert with
+/// "เพิ่มสถานที่" and picks the one nearby place.
+Future<void> _addLocationWhenAsked(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  expect(find.text('กรุณาเพิ่มสถานที่'), findsOneWidget);
+  await tester.tap(find.widgetWithText(FilledButton, 'เพิ่มสถานที่'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('วัดพระแก้ว'));
+}
+
 Future<void> _pumpIntoComposer(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));
@@ -190,6 +216,8 @@ void main() {
     await _pumpHome(tester, extraOverrides: [
       photoLibrarySourceProvider
           .overrideWithValue(_FixedLibrarySource([_FakeGalleryAsset('a')])),
+      _nearbyOverride,
+      _originOverride,
     ]);
 
     await tester.tap(find.text('ปันไกด์'));
@@ -212,12 +240,93 @@ void main() {
     expect(find.text('ฉันสร้างโพสเอง'), findsOneWidget);
 
     await tester.tap(find.text('ฉันสร้างโพสเอง'));
+    await _addLocationWhenAsked(tester);
     await tester.pumpAndSettle();
 
     // Assert the destination, not its copy: the composer's heading is built
     // at runtime and has changed once already.
     expect(find.byType(CreatePostScreen), findsOneWidget);
     expect(find.byType(HomeScreen), findsNothing);
+  });
+
+  testWidgets('the review screen will not move on without a location',
+      (tester) async {
+    await _pumpHome(tester, extraOverrides: [
+      photoLibrarySourceProvider
+          .overrideWithValue(_FixedLibrarySource([_FakeGalleryAsset('a')])),
+      _nearbyOverride,
+      _originOverride,
+    ]);
+
+    await tester.tap(find.text('ปันไกด์'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PunGuide'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photo-picker-tile-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ต่อไป'));
+    await tester.pumpAndSettle();
+
+    for (final cta in ['ฉันสร้างโพสเอง', 'ให้ AI สร้างโพสจากรูป']) {
+      await tester.tap(find.text(cta));
+      await tester.pumpAndSettle();
+      expect(find.text('กรุณาเพิ่มสถานที่'), findsOneWidget);
+
+      await tester.tap(find.text('ยกเลิก'));
+      await tester.pumpAndSettle();
+      expect(find.text('กรุณาเพิ่มสถานที่'), findsNothing);
+      expect(find.byType(CreatePostScreen), findsNothing);
+      expect(find.text(cta), findsOneWidget);
+    }
+  });
+
+  testWidgets('a near-me place is offered, and only set once confirmed',
+      (tester) async {
+    final adapter = FakeAdapter({
+      'GET /places/suggest': [
+        const FakeReply(200, [
+          {'id': 'place-9', 'name': 'สนามหลวง', 'address': 'พระนคร กรุงเทพฯ'}
+        ])
+      ],
+    });
+    await _pumpHome(tester, extraOverrides: [
+      photoLibrarySourceProvider
+          .overrideWithValue(_FixedLibrarySource([_FakeGalleryAsset('a')])),
+      plunoApiProvider.overrideWith((ref) async => fakeApi(adapter)),
+      _originOverride,
+    ]);
+
+    await tester.tap(find.text('ปันไกด์'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PunGuide'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photo-picker-tile-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ต่อไป'));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    // Offered, not taken: the row still asks for a location.
+    expect(find.text('สถานที่ใกล้คุณ'), findsOneWidget);
+    expect(find.text('สนามหลวง'), findsOneWidget);
+    expect(find.text('Add Location'), findsOneWidget);
+
+    await tester.tap(find.text('ยืนยัน'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('สถานที่ใกล้คุณ'), findsNothing);
+    expect(find.text('Add Location'), findsNothing);
+    expect(find.text('สนามหลวง'), findsOneWidget);
+
+    // A confirmed place lets the button through with no location alert.
+    await tester.tap(find.text('ฉันสร้างโพสเอง'));
+    await tester.pumpAndSettle();
+    expect(find.text('กรุณาเพิ่มสถานที่'), findsNothing);
+    expect(find.byType(CreatePostScreen), findsOneWidget);
   });
 
   testWidgets('the review screen\'s AI button also reaches the composer',
@@ -229,6 +338,8 @@ void main() {
       photoLibrarySourceProvider
           .overrideWithValue(_FixedLibrarySource([_FakeGalleryAsset('a')])),
       plunoApiProvider.overrideWith((ref) => Completer<PlunoApi>().future),
+      _nearbyOverride,
+      _originOverride,
     ]);
 
     await tester.tap(find.text('ปันไกด์'));
@@ -242,6 +353,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('ให้ AI สร้างโพสจากรูป'));
+    await _addLocationWhenAsked(tester);
     await _pumpIntoComposer(tester);
 
     // The composer is up, but the "AI กำลังสร้างโพส" step covers it while
@@ -262,6 +374,8 @@ void main() {
       photoLibrarySourceProvider
           .overrideWithValue(_FixedLibrarySource([_FakeGalleryAsset('a')])),
       plunoApiProvider.overrideWith((ref) => Completer<PlunoApi>().future),
+      _nearbyOverride,
+      _originOverride,
     ]);
 
     await tester.tap(find.text('ปันไกด์'));
@@ -275,6 +389,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('ให้ AI สร้างโพสจากรูป'));
+    await _addLocationWhenAsked(tester);
     await _pumpIntoComposer(tester);
     expect(find.text('AI กำลังสร้างโพส'), findsOneWidget);
 
@@ -290,6 +405,8 @@ void main() {
     await _pumpHome(tester, extraOverrides: [
       photoLibrarySourceProvider
           .overrideWithValue(_FixedLibrarySource([_FakeGalleryAsset('a')])),
+      _nearbyOverride,
+      _originOverride,
     ]);
 
     await tester.tap(find.text('ปันไกด์'));

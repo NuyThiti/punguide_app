@@ -30,6 +30,9 @@ class PostIdentityCard extends StatelessWidget {
     required this.about,
     required this.onEditAbout,
     this.place,
+    this.suggestedPlace,
+    this.onConfirmSuggestedPlace,
+    this.onDismissSuggestedPlace,
     this.session,
     this.audience,
     this.onChangeAudience,
@@ -46,6 +49,12 @@ class PostIdentityCard extends StatelessWidget {
 
   /// Where the post is about, when the Title sheet has been given one.
   final PostPlace? place;
+
+  /// A place near the traveller, offered while [place] is still empty — shown
+  /// with ยืนยัน, and only ever set by [onConfirmSuggestedPlace].
+  final PostPlace? suggestedPlace;
+  final VoidCallback? onConfirmSuggestedPlace;
+  final VoidCallback? onDismissSuggestedPlace;
 
   /// Null while signed out, and null on the composer, which does not show
   /// this row at all.
@@ -175,6 +184,14 @@ class PostIdentityCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ],
+          if (place == null && suggestedPlace != null) ...[
+            const SizedBox(height: 10),
+            _NearMeOffer(
+              place: suggestedPlace!,
+              onConfirm: onConfirmSuggestedPlace,
+              onDismiss: onDismissSuggestedPlace,
             ),
           ],
           if (chosen.isNotEmpty) ...[
@@ -875,6 +892,84 @@ class _AddActivityDialogState extends State<_AddActivityDialog> {
           child: const Text('เพิ่ม'),
         ),
       ],
+    );
+  }
+}
+
+/// "สถานที่ใกล้คุณ" on the identity card: the place, a ยืนยัน, and an ×.
+class _NearMeOffer extends StatelessWidget {
+  const _NearMeOffer({
+    required this.place,
+    required this.onConfirm,
+    required this.onDismiss,
+  });
+
+  final PostPlace place;
+  final VoidCallback? onConfirm;
+  final VoidCallback? onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final area = place.area?.trim() ?? '';
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: AppColors.postDraftBg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.near_me_outlined,
+              size: 18, color: AppColors.postPurple),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'สถานที่ใกล้คุณ',
+                  style: TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  area.isNotEmpty && area != place.name.trim()
+                      ? '${place.name} · $area'
+                      : place.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.foreground,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          FilledButton(
+            onPressed: onConfirm,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.postPurple,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              minimumSize: const Size(0, 30),
+              visualDensity: VisualDensity.compact,
+              textStyle:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            child: const Text('ยืนยัน'),
+          ),
+          IconButton(
+            onPressed: onDismiss,
+            tooltip: 'ไม่ใช่ที่นี่',
+            icon: const Icon(Icons.close, size: 16),
+            color: AppColors.muted,
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
     );
   }
 }

@@ -16,10 +16,16 @@ import 'photo_source_sheet.dart';
 import 'place_pin_picker.dart';
 
 class PhotoImportSelection {
-  const PhotoImportSelection(this.files, this.place, this.fromCamera);
+  const PhotoImportSelection(this.files, this.place, this.fromCamera,
+      {this.metadata = const {}});
   final List<XFile> files;
   final PostPlace? place;
   final bool fromCamera;
+
+  /// Capture time/GPS already read for a file, keyed by its path — for a
+  /// photo the review screen cropped, whose re-encoded file no longer carries
+  /// the original's EXIF.
+  final Map<String, TripPhoto> metadata;
 }
 
 /// A full page, not a sheet (Figma 2480-80792 draws it taking over the whole

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/api/pluno_api.dart';
@@ -8,9 +9,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_frame.dart';
 import '../../../shared/widgets/cover_image.dart';
 import '../../../shared/widgets/full_image_viewer.dart';
-import '../../auth/presentation/providers/auth_providers.dart';
+import '../../trip_detail/presentation/share_trip.dart';
 import '../../trips/presentation/itinerary_display.dart' show dayMonthYear;
 import '../../trips/presentation/providers/trip_providers.dart';
+import '../domain/album_sections.dart';
 import 'providers/profile_providers.dart';
 
 /// An album opened from the profile's อัลบั้ม tab.
@@ -51,14 +53,25 @@ class AlbumDetailScreen extends ConsumerWidget {
   }
 }
 
-class _AlbumBody extends ConsumerWidget {
+class _AlbumBody extends ConsumerStatefulWidget {
   const _AlbumBody({required this.trip});
 
   final ApiTrip trip;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final avatar = ref.watch(authSessionProvider)?.avatarImage;
+  ConsumerState<_AlbumBody> createState() => _AlbumBodyState();
+}
+
+class _AlbumBodyState extends ConsumerState<_AlbumBody> {
+  /// The chosen chip's label; null is ทั้งหมด. A label rather than an
+  /// index, because a newly loaded page can add a day ahead of the chosen one.
+  String? _section;
+
+  bool get _isPlan => widget.trip.type == TripType.planTrip;
+
+  @override
+  Widget build(BuildContext context) {
+    final trip = widget.trip;
     final gallery = ref.watch(albumGalleryProvider(trip.id));
     final notifier = ref.read(albumGalleryProvider(trip.id).notifier);
     final photos = gallery.valueOrNull ?? const <GalleryImage>[];
@@ -68,313 +81,255 @@ class _AlbumBody extends ConsumerWidget {
     final count =
         gallery.hasValue ? notifier.total : trip.mediaSummary.totalImages;
 
-    void unavailable(String message) => ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    // A post's chips are its headings, holding the pictures embedded under
+    // each in full. A plan has no headings, so its chips are its days,
+    // sorted out of the gallery pages read so far.
+    final sections = _isPlan
+        ? albumDaySectionsOf(trip.days, photos)
+        : albumSectionsOf(trip.contents);
 
-    return Column(
-      children: [
-        Expanded(
-          child: CustomScrollView(
-            physics: const BouncingScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: _AlbumHeader(
-                  trip: trip,
-                  photoCount: count,
-                  avatar: avatar,
-                  onBack: () => AlbumDetailScreen._close(context),
-                  onMore: () => unavailable('ตัวเลือกอัลบั้มยังไม่เปิดใช้งาน'),
-                  onSelect: () => unavailable('เลือกรูปยังไม่เปิดใช้งาน'),
-                ),
-              ),
-              if (gallery.isLoading && photos.isEmpty)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 48),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                )
-              else if (gallery.hasError && photos.isEmpty)
-                SliverToBoxAdapter(
-                  child: _AlbumMessage(
-                    message: 'โหลดรูปไม่สำเร็จ',
-                    actionLabel: 'ลองอีกครั้ง',
-                    onAction: notifier.refresh,
-                  ),
-                )
-              else if (photos.isEmpty)
-                const SliverToBoxAdapter(
-                  child: _AlbumMessage(message: 'อัลบั้มนี้ยังไม่มีรูป'),
-                )
-              else
-                SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 3,
-                    mainAxisSpacing: 3,
-                  ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) => _PhotoTile(
-                      photo: photos[index],
-                      onTap: () => showFullImages(
-                        context,
-                        urls: [for (final photo in photos) photo.urls.large],
-                        initialIndex: index,
-                      ),
-                    ),
-                    childCount: photos.length,
-                  ),
-                ),
-              if (photos.isNotEmpty && notifier.hasMore)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Center(
-                      child: TextButton(
-                        onPressed: gallery.isLoading ? null : notifier.loadMore,
-                        child: Text(
-                          gallery.isLoading ? 'กำลังโหลด…' : 'โหลดรูปเพิ่ม',
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              const SliverToBoxAdapter(child: SizedBox(height: 16)),
-            ],
+    // ทั้งหมด is the whole gallery, paged.
+    AlbumSection? section;
+    for (final candidate in sections) {
+      if (candidate.label == _section) section = candidate;
+    }
+    final List<MediaUrls> shown =
+        section?.photos ?? [for (final photo in photos) photo.urls];
+
+    return CustomScrollView(
+      physics: const BouncingScrollPhysics(),
+      slivers: [
+        SliverToBoxAdapter(
+          child: _AlbumHero(
+            trip: trip,
+            photoCount: count,
+            onBack: () => AlbumDetailScreen._close(context),
           ),
         ),
-        _ShareAlbumBar(
-          onShare: () => unavailable('แชร์อัลบั้มยังไม่เปิดใช้งาน'),
+        SliverToBoxAdapter(
+          child: _SectionChips(
+            total: count,
+            sections: sections,
+            active: section?.label,
+            onSelected: (next) => setState(() => _section = next),
+          ),
+        ),
+        if (section != null)
+          _photoGrid(shown)
+        else if (gallery.isLoading && photos.isEmpty)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          )
+        else if (gallery.hasError && photos.isEmpty)
+          SliverToBoxAdapter(
+            child: _AlbumMessage(
+              message: 'โหลดรูปไม่สำเร็จ',
+              actionLabel: 'ลองอีกครั้ง',
+              onAction: notifier.refresh,
+            ),
+          )
+        else if (photos.isEmpty)
+          const SliverToBoxAdapter(
+            child: _AlbumMessage(message: 'อัลบั้มนี้ยังไม่มีรูป'),
+          )
+        else
+          _photoGrid(shown),
+        // A day's pictures come from the gallery too, so more may be on the
+        // next page; a heading's are already complete.
+        if ((section == null || _isPlan) &&
+            photos.isNotEmpty &&
+            notifier.hasMore)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Center(
+                child: TextButton(
+                  onPressed: gallery.isLoading ? null : notifier.loadMore,
+                  child: Text(
+                    gallery.isLoading ? 'กำลังโหลด…' : 'โหลดรูปเพิ่ม',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        SliverToBoxAdapter(
+          child: SizedBox(height: MediaQuery.of(context).padding.bottom + 16),
         ),
       ],
     );
   }
 }
 
-class _AlbumHeader extends StatelessWidget {
-  const _AlbumHeader({
+Widget _photoGrid(List<MediaUrls> shown) => SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      sliver: SliverGrid(
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          crossAxisSpacing: 1.5,
+          mainAxisSpacing: 1.5,
+          // Landscape tiles, as drawn: 294 × 232 in the reference.
+          childAspectRatio: 1.27,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, index) => _PhotoTile(
+            thumbnail: shown[index].thumbnail,
+            onTap: () => showFullImages(
+              context,
+              urls: [for (final photo in shown) photo.large],
+              initialIndex: index,
+            ),
+          ),
+          childCount: shown.length,
+        ),
+      ),
+    );
+
+/// The cover, rounded off at the bottom, with back and Share riding on it
+/// and the title burned into its foot.
+class _AlbumHero extends ConsumerWidget {
+  const _AlbumHero({
     required this.trip,
     required this.photoCount,
-    required this.avatar,
     required this.onBack,
-    required this.onMore,
-    required this.onSelect,
   });
 
   final ApiTrip trip;
   final int photoCount;
-  final String? avatar;
   final VoidCallback onBack;
-  final VoidCallback onMore;
-  final VoidCallback onSelect;
+
+  static const _radius = Radius.circular(28);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final cover = trip.coverImage?.urls.large;
+    final top = MediaQuery.of(context).padding.top;
 
-    return SizedBox(
-      height: 320,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (cover == null)
-            const ColoredBox(color: AppColors.optionIconBg)
-          else
-            CoverImage(source: cover, fit: BoxFit.cover),
-          // Two scrims: the top one carries the buttons, the bottom one the
-          // title, so neither depends on how bright the photo happens to be.
-          const _HeaderScrim(
-            alignment: Alignment.topCenter,
-            extent: 0.35,
-            strength: 0.55,
-          ),
-          // Heavier than the top one: the title is white and a cover can be
-          // as bright as a plate of toast under a flash.
-          const _HeaderScrim(
-            alignment: Alignment.bottomCenter,
-            extent: 0.62,
-            strength: 0.82,
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              MediaQuery.of(context).padding.top + 10,
-              16,
-              18,
+    return ClipRRect(
+      borderRadius:
+          const BorderRadius.only(bottomLeft: _radius, bottomRight: _radius),
+      child: SizedBox(
+        // 222 on a 47pt-inset phone; a taller notch pushes it down rather
+        // than squeezing the title into the buttons.
+        height: (top + 176).clamp(222, double.infinity).toDouble(),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (cover == null)
+              const ColoredBox(color: AppColors.optionIconBg)
+            else
+              CoverImage(source: cover, fit: BoxFit.cover),
+            // Two scrims: a light one under the status bar, and a heavy one
+            // for the white title — a cover can be as bright as a plate of
+            // toast under a flash.
+            const _HeroScrim(
+              alignment: Alignment.topCenter,
+              extent: 0.3,
+              strength: 0.35,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+            const _HeroScrim(
+              alignment: Alignment.bottomCenter,
+              extent: 0.65,
+              strength: 0.85,
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(14, top + 4, 14, 0),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Row(
                   children: [
-                    _RoundButton(
-                      icon: Icons.chevron_left,
-                      tooltip: 'ย้อนกลับ',
-                      onTap: onBack,
-                    ),
+                    _BackButton(onTap: onBack),
                     const Spacer(),
-                    _RoundButton(
-                      icon: Icons.more_vert,
-                      tooltip: 'ตัวเลือก',
-                      onTap: onMore,
-                    ),
-                    const SizedBox(width: 10),
-                    _SelectButton(onTap: onSelect),
-                  ],
-                ),
-                const Spacer(),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            trip.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              height: 1.2,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${dayMonthYear(trip.createdAt)} • $photoCount รูป',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.82),
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // The design stacks everyone who can see the album. There
-                    // is no collaborator API, so this is the one face we can
-                    // name: the traveller whose album it is.
-                    if (avatar != null && avatar!.isNotEmpty) ...[
-                      const SizedBox(width: 12),
-                      Container(
-                        width: 38,
-                        height: 38,
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                    // Albums are the traveller's own trips, so the owner-only
+                    // POST /trips/:id/share always applies here.
+                    Builder(
+                      builder: (origin) => _SharePill(
+                        onTap: () => shareTripLink(
+                          context,
+                          ref,
+                          tripId: trip.id,
+                          title: trip.title,
+                          origin: origin,
                         ),
-                        child: CoverImage(source: avatar!, fit: BoxFit.cover),
                       ),
-                    ],
+                    ),
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PhotoTile extends StatelessWidget {
-  const _PhotoTile({required this.photo, required this.onTap});
-
-  final GalleryImage photo;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: CoverImage(source: photo.urls.thumbnail, fit: BoxFit.cover),
-    );
-  }
-}
-
-class _ShareAlbumBar extends StatelessWidget {
-  const _ShareAlbumBar({required this.onShare});
-
-  final VoidCallback onShare;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        8,
-        16,
-        MediaQuery.of(context).padding.bottom + 16,
-      ),
-      child: Material(
-        color: AppColors.createHeroStart,
-        borderRadius: BorderRadius.circular(99),
-        child: InkWell(
-          onTap: onShare,
-          borderRadius: BorderRadius.circular(99),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 18),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.share_outlined, color: Colors.white, size: 20),
-                SizedBox(width: 10),
-                Text(
-                  'Share Album',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: 18,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    trip.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      height: 1.25,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    '${dayMonthYear(trip.createdAt)} • $photoCount รูป',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
+class _BackButton extends StatelessWidget {
+  const _BackButton({required this.onTap});
 
-  final IconData icon;
-  final String tooltip;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: tooltip,
+      message: 'ย้อนกลับ',
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
-          width: 40,
-          height: 40,
+          width: 32,
+          height: 32,
           alignment: Alignment.center,
           decoration: const BoxDecoration(
             color: Colors.white,
             shape: BoxShape.circle,
           ),
-          child: Icon(icon, color: AppColors.foreground, size: 24),
+          child: const Icon(
+            Icons.chevron_left,
+            color: AppColors.foreground,
+            size: 24,
+          ),
         ),
       ),
     );
   }
 }
 
-class _SelectButton extends StatelessWidget {
-  const _SelectButton({required this.onTap});
+class _SharePill extends StatelessWidget {
+  const _SharePill({required this.onTap});
 
   final VoidCallback onTap;
 
@@ -384,19 +339,121 @@ class _SelectButton extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        alignment: Alignment.center,
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(99),
         ),
-        child: const Text(
-          'Select',
-          style: TextStyle(
-            color: AppColors.foreground,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SvgPicture.asset(
+              'assets/icons/share_send.svg',
+              width: 18,
+              height: 18,
+              colorFilter: const ColorFilter.mode(
+                AppColors.postPurple,
+                BlendMode.srcIn,
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Text(
+              'Share',
+              style: TextStyle(
+                color: AppColors.postPurple,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// ทั้งหมด (n), then one chip per heading of the post that has pictures.
+class _SectionChips extends StatelessWidget {
+  const _SectionChips({
+    required this.total,
+    required this.sections,
+    required this.active,
+    required this.onSelected,
+  });
+
+  final int total;
+  final List<AlbumSection> sections;
+  final String? active;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(11, 15, 11, 15),
+      child: Row(
+        children: [
+          _Chip(
+            label: 'ทั้งหมด ($total)',
+            selected: active == null,
+            onTap: () => onSelected(null),
+          ),
+          for (var i = 0; i < sections.length; i++) ...[
+            const SizedBox(width: 11),
+            _Chip(
+              label: '${sections[i].label} (${sections[i].photos.length})',
+              selected: active == sections[i].label,
+              onTap: () => onSelected(sections[i].label),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  /// The outline the idle chips wear — the selected chip's fill, deepened.
+  static const _idleBorder = Color(0xFFEDE3CF);
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? AppColors.createBg : Colors.white,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(
+              color: selected ? AppColors.createBg : _idleBorder,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? AppColors.foreground : AppColors.muted,
+              fontSize: 15,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
           ),
         ),
       ),
@@ -404,8 +461,23 @@ class _SelectButton extends StatelessWidget {
   }
 }
 
-class _HeaderScrim extends StatelessWidget {
-  const _HeaderScrim({
+class _PhotoTile extends StatelessWidget {
+  const _PhotoTile({required this.thumbnail, required this.onTap});
+
+  final String thumbnail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: CoverImage(source: thumbnail, fit: BoxFit.cover),
+    );
+  }
+}
+
+class _HeroScrim extends StatelessWidget {
+  const _HeroScrim({
     required this.alignment,
     required this.extent,
     required this.strength,

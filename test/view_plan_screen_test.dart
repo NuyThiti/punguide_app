@@ -862,6 +862,10 @@ void main() {
     await openTripMenu(tester);
     await tester.tap(find.text('แชร์'));
     await tester.pumpAndSettle();
+    // The in-app แชร์ sheet; อื่น ๆ hands off to the platform sheet.
+    expect(find.text('แชร์ไปแอปอื่น'), findsOneWidget);
+    await tester.tap(find.text('อื่น ๆ'));
+    await tester.pumpAndSettle();
 
     expect(adapter.paths, contains('POST /trips/trip-1/share'));
     expect(shared, hasLength(1));
@@ -896,7 +900,8 @@ void main() {
     expect(find.text('สร้างลิงก์แชร์ไม่สำเร็จ ลองอีกครั้ง'), findsOneWidget);
   });
 
-  testWidgets("a visitor's แชร์ reports that it is not wired", (tester) async {
+  testWidgets("a visitor's แชร์ shares the web's public trip page",
+      (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 900 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -906,7 +911,17 @@ void main() {
     await tester.tap(find.text('แชร์'));
     await tester.pumpAndSettle();
 
-    expect(find.text('แชร์ทริปยังไม่เปิดใช้งาน'), findsOneWidget);
+    // No share link to mint: POST /trips/:id/share is owner-only.
+    expect(adapter.paths, isNot(contains('POST /trips/trip-1/share')));
+    expect(find.text('แชร์ไปแอปอื่น'), findsOneWidget);
+    await tester.tap(find.text('อื่น ๆ'));
+    await tester.pumpAndSettle();
+
+    expect(
+      shared.single.text,
+      'ทริปหลวงพระบางสายชิล\n'
+      'https://paigun-punguide.vercel.app/view/trip/trip-1',
+    );
   });
 
   testWidgets('แก้ไขทริป opens the plan editor', (tester) async {
