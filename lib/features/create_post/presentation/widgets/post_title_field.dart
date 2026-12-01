@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../../core/api/api_providers.dart';
 import '../../../../core/api/pluno_api.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/widgets/cover_image.dart';
@@ -316,7 +319,7 @@ Future<PostTitleResult?> showPostTitleSheet(
   );
 }
 
-class _PostTitleSheet extends StatefulWidget {
+class _PostTitleSheet extends ConsumerStatefulWidget {
   const _PostTitleSheet({
     required this.title,
     required this.styles,
@@ -338,10 +341,10 @@ class _PostTitleSheet extends StatefulWidget {
   final UserLocation? accountFix;
 
   @override
-  State<_PostTitleSheet> createState() => _PostTitleSheetState();
+  ConsumerState<_PostTitleSheet> createState() => _PostTitleSheetState();
 }
 
-class _PostTitleSheetState extends State<_PostTitleSheet> {
+class _PostTitleSheetState extends ConsumerState<_PostTitleSheet> {
   late final TextEditingController _controller =
       TextEditingController(text: widget.title);
   late final Set<TravelStyle> _picked = {...widget.styles};
@@ -366,6 +369,7 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
       final removed = picked == clearedPlacePin;
       _place = removed ? null : picked;
       _clearedPlace = removed;
+      _suggestError = null;
     });
   }
 
@@ -385,6 +389,75 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
     final value = added?.trim() ?? '';
     if (value.isEmpty || _custom.contains(value)) return;
     setState(() => _custom.add(value));
+  }
+
+  /// What `POST /ai/title-suggestions` last answered; empty until asked.
+  List<String> _suggestions = const [];
+  bool _suggesting = false;
+  String? _suggestError;
+
+  /// The location the names are about: the post's own place. The account's
+  /// fix is only a hint and the post may be about somewhere else entirely.
+  String? get _suggestLocation {
+    final name = _place?.name.trim() ?? '';
+    if (name.isNotEmpty) return name;
+    final area = _place?.area?.trim() ?? '';
+    return area.isEmpty ? null : area;
+  }
+
+  /// Asks for names once per tap — never while typing, since every call
+  /// counts against the hourly limit (60 per account).
+  Future<void> _suggestTitles() async {
+    final location = _suggestLocation;
+    if (_suggesting) return;
+    if (location == null) {
+      setState(() => _suggestError = 'เลือกสถานที่ก่อน แล้วค่อยให้ช่วยคิดชื่อ');
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    final category = _picked.isNotEmpty
+        ? styleByLabel.entries
+            .firstWhere((e) => e.value == _picked.first,
+                orElse: () => styleByLabel.entries.first)
+            .key
+        : (_custom.isNotEmpty ? _custom.first : null);
+    setState(() {
+      _suggesting = true;
+      _suggestError = null;
+    });
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      final result = await api.ai.titleSuggestions(
+        location: location,
+        category: category,
+        description: _overview.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _suggestions = result.suggestions;
+        if (result.suggestions.isEmpty) {
+          _suggestError = 'ยังคิดชื่อไม่ออก ลองใหม่อีกครั้ง';
+        }
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _suggestError = e.statusCode == 429
+          ? 'ขอชื่อบ่อยเกินไป ลองใหม่ภายหลัง'
+          : 'แนะนำชื่อไม่สำเร็จ ลองใหม่อีกครั้ง');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _suggestError = 'แนะนำชื่อไม่สำเร็จ ลองใหม่อีกครั้ง');
+    } finally {
+      if (mounted) setState(() => _suggesting = false);
+    }
+  }
+
+  void _useSuggestion(String title) {
+    _controller.value = TextEditingValue(
+      text: title,
+      selection: TextSelection.collapsed(offset: title.length),
+    );
+    setState(() {});
   }
 
   @override
@@ -469,6 +542,9 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
                         TextField(
                           onTapOutside: (_) =>
                               FocusManager.instance.primaryFocus?.unfocus(),
+                          onChanged: (_) {
+                            if (_suggestions.isNotEmpty) setState(() {});
+                          },
                           controller: _controller,
                           maxLength: 200,
                           autofocus: widget.title.trim().isEmpty,
@@ -506,6 +582,15 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
                                   color: AppColors.postPurple, width: 1.3),
                             ),
                           ),
+                        ),
+                        const SizedBox(height: 10),
+                        _TitleSuggestions(
+                          suggestions: _suggestions,
+                          loading: _suggesting,
+                          error: _suggestError,
+                          current: _controller.text.trim(),
+                          onAsk: _suggestTitles,
+                          onPick: _useSuggestion,
                         ),
                         const SizedBox(height: 14),
                         InkWell(
@@ -768,6 +853,130 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
                   ),
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The AI shortcut under the title: one "แนะนำชื่อ" pill, then the names it
+/// came back with as chips. Picking one fills the title, which stays
+/// editable; "แนะนำใหม่" asks again with the same context.
+class _TitleSuggestions extends StatelessWidget {
+  const _TitleSuggestions({
+    required this.suggestions,
+    required this.loading,
+    required this.error,
+    required this.current,
+    required this.onAsk,
+    required this.onPick,
+  });
+
+  final List<String> suggestions;
+  final bool loading;
+  final String? error;
+  final String current;
+  final VoidCallback onAsk;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Material(
+            color: AppColors.postPurpleSoft,
+            borderRadius: BorderRadius.circular(99),
+            child: InkWell(
+              onTap: loading ? null : onAsk,
+              borderRadius: BorderRadius.circular(99),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (loading)
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: AppColors.postPurple),
+                      )
+                    else
+                      SvgPicture.asset('assets/icons/ai_sparkle.svg',
+                          width: 16, height: 16),
+                    const SizedBox(width: 6),
+                    Text(
+                      loading
+                          ? 'กำลังคิดชื่อ…'
+                          : suggestions.isEmpty
+                              ? 'แนะนำชื่อ'
+                              : 'แนะนำใหม่',
+                      style: const TextStyle(
+                        color: AppColors.postPurple,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          for (final title in suggestions)
+            _SuggestionChip(
+              label: title,
+              selected: title == current,
+              onTap: () => onPick(title),
+            ),
+          if (error != null)
+            Text(
+              error!,
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuggestionChip extends StatelessWidget {
+  const _SuggestionChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.postPurple : Colors.white,
+      shape: StadiumBorder(
+        side: BorderSide(
+            color: selected ? AppColors.postPurple : AppColors.chipBorder),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.white : AppColors.foreground,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),

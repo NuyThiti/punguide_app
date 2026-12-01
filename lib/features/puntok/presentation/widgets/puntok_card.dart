@@ -33,7 +33,7 @@ class PuntokCard extends StatelessWidget {
 
   /// Matches [PunGuideCard.coverAspectRatio] so clips and plans line up when
   /// a wall holds both.
-  static const double coverAspectRatio = 0.97;
+  static const double coverAspectRatio = 0.88;
 
   @override
   Widget build(BuildContext context) {

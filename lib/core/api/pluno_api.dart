@@ -1,5 +1,6 @@
 import '../network/api_client.dart';
 import '../network/api_config.dart';
+import 'services/ai_api.dart';
 import 'services/auth_api.dart';
 import 'services/budget_api.dart';
 import 'services/chat_api.dart';
@@ -44,6 +45,7 @@ export 'models/trip_draft.dart';
 export 'models/trip_feed_query.dart';
 export 'models/user_location.dart';
 export 'models/user_preferences.dart';
+export 'services/ai_api.dart';
 export 'services/auth_api.dart';
 export 'services/budget_api.dart';
 export 'services/chat_api.dart';
@@ -75,7 +77,8 @@ class PlunoApi {
         share = ShareApi(client),
         chat = ChatApi(client),
         comments = CommentsApi(client),
-        safety = SafetyApi(client);
+        safety = SafetyApi(client),
+        ai = AiApi(client);
 
   /// Reads the host from `PLUNO_API_BASE_URL`, restores the stored access
   /// token, and opens the on-disk cookie jar.
@@ -107,6 +110,9 @@ class PlunoApi {
 
   /// Reporting content and blocking accounts.
   final SafetyApi safety;
+
+  /// AI helpers that save nothing, such as post title suggestions.
+  final AiApi ai;
 
   /// True once a token has been restored or issued. It says nothing about the
   /// token still being valid — the client refreshes it on first use.

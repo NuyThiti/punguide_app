@@ -89,7 +89,10 @@ class PunGuideCard extends StatelessWidget {
   final bool isMine;
 
   /// Only the cover has a fixed shape; the card is as tall as its own text.
-  static const double coverAspectRatio = 0.97;
+  ///
+  /// A tenth taller than the 0.97 square it used to be — the photo is what
+  /// the wall is read for, so it takes the extra height, not the text.
+  static const double coverAspectRatio = 0.88;
 
   /// Shared with [PuntokCard], which sits in the same walls — two radii on
   /// one wall reads as a mistake.
@@ -97,7 +100,7 @@ class PunGuideCard extends StatelessWidget {
 
   /// Breathing room round the title, the place line and the counts. The
   /// cover has none: it runs to the card's own edge.
-  static const double contentPadding = 4;
+  static const double contentPadding = 3.8;
 
   /// The cover's corner holds delete and nothing else.
   ///
