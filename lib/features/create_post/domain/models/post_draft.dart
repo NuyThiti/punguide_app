@@ -64,9 +64,15 @@ class PostPlace {
     this.latitude,
     this.longitude,
     this.placeId,
+    this.category,
   });
 
   final String? mapId;
+
+  /// What kind of place this is, as search or the assistant said it: our
+  /// `PlaceCategory` wire value ("cafe") or a Google type. Only the title
+  /// chips read it; it is never sent.
+  final String? category;
 
   final String id;
   final String name;
@@ -119,11 +125,13 @@ class PostPlace {
       other.distanceKm == distanceKm &&
       other.latitude == latitude &&
       other.longitude == longitude &&
-      other.placeId == placeId;
+      other.placeId == placeId &&
+      other.category == category;
 
   @override
   int get hashCode => Object.hash(
-      id, name, area, mapId, address, distanceKm, latitude, longitude, placeId);
+      id, name, area, mapId, address, distanceKm, latitude, longitude, placeId,
+      category);
 }
 
 /// The trip a post hangs off, kept as its own type so the composer does not

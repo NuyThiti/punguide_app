@@ -135,6 +135,7 @@ PostPlace _toPostPlace(Place place, ({double lat, double lng})? origin) {
     id: place.id,
     mapId: place.mapId,
     name: place.name,
+    category: place.category?.wire,
     area: localityOf(place.address),
     address: place.address?.trim().isEmpty ?? true ? null : place.address,
     latitude: latitude,

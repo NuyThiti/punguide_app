@@ -202,6 +202,80 @@ class SaveDraftDialog extends StatelessWidget {
   }
 }
 
+/// "เพิ่มสถานที่ก่อนไหม?" — asked when photos go to the assistant with no
+/// place yet. Pops `true` for เพิ่มสถานที่ (open the picker), `false` for
+/// ข้ามไปก่อน (go on without one); tapping outside pops nothing and the
+/// traveller stays on the page.
+class AddLocationDialog extends StatelessWidget {
+  const AddLocationDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: AppColors.screen,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: const BoxDecoration(
+                color: AppColors.postPurpleWell,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.location_on,
+                  color: AppColors.postPurple, size: 28),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'เพิ่มสถานที่ก่อนไหม?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppColors.foreground,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'บอกเราว่ารูปเหล่านี้ถ่ายที่ไหน\nAI จะเขียนโพสได้ตรงขึ้น และคนอื่นตามไปเที่ยวได้',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.muted, fontSize: 14),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: _DialogPill(
+                    label: 'ข้ามไปก่อน',
+                    background: AppColors.postPurpleWell,
+                    foreground: AppColors.postPurple,
+                    onTap: () => Navigator.of(context).pop(false),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _DialogPill(
+                    label: 'เพิ่มสถานที่',
+                    background: AppColors.postPurple,
+                    foreground: Colors.white,
+                    onTap: () => Navigator.of(context).pop(true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DialogPill extends StatelessWidget {
   const _DialogPill({
     required this.label,

@@ -367,7 +367,6 @@ class _PostPhotoReviewPageState extends ConsumerState<_PostPhotoReviewPage> {
                     _FullBleedPhoto(
                       path: _photos[_mainIndex].file.path,
                       zoom: _zoom,
-                      onDelete: () => _removePhoto(_mainIndex),
                     ),
                     const SizedBox(height: 16),
                     Padding(
@@ -502,17 +501,16 @@ Future<TripPhoto> _readPhoto((Uint8List, String) input) =>
 
 /// The photo on screen, edge to edge on black — letterboxed rather than
 /// cropped, so the traveller sees the whole of what they picked before
-/// zooming in on it.
+/// zooming in on it. Nothing sits on top of it: a photo is removed from
+/// its thumbnail below.
 class _FullBleedPhoto extends StatelessWidget {
   const _FullBleedPhoto({
     required this.path,
     required this.zoom,
-    required this.onDelete,
   });
 
   final String path;
   final double zoom;
-  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -526,16 +524,6 @@ class _FullBleedPhoto extends StatelessWidget {
             Transform.scale(
               scale: zoom,
               child: CoverImage(source: path, fit: BoxFit.contain),
-            ),
-            Positioned(
-              top: 16,
-              right: 16,
-              child: _DeleteButton(
-                tooltip: 'ลบรูปนี้',
-                size: 52,
-                iconHeight: 26,
-                onTap: onDelete,
-              ),
             ),
           ],
         ),

@@ -14,6 +14,7 @@ import '../../domain/services/trip_photo_grouper.dart';
 import '../providers/place_pin_providers.dart';
 import 'photo_source_sheet.dart';
 import 'place_pin_picker.dart';
+import 'post_action_bar.dart';
 
 class PhotoImportSelection {
   const PhotoImportSelection(this.files, this.place, this.fromCamera,
@@ -152,6 +153,30 @@ class _PhotoImportPageState extends ConsumerState<_PhotoImportPage> {
     setState(() => _place = place == clearedPlacePin ? null : place);
   }
 
+  /// Hands the photos over. With no place yet it asks first: เพิ่มสถานที่
+  /// opens the picker and goes on once one is chosen, ข้ามไปก่อน goes on
+  /// without, and tapping outside stays here.
+  Future<void> _publish() async {
+    if (_place == null) {
+      final addPlace = await showDialog<bool>(
+        context: context,
+        builder: (_) => const AddLocationDialog(),
+      );
+      if (!mounted || addPlace == null) return;
+      if (addPlace) {
+        await _pickLocation();
+        if (!mounted || _place == null) return;
+      }
+    }
+    Navigator.pop(
+        context,
+        PhotoImportSelection(
+          _photos.map((p) => p.file).toList(),
+          _place,
+          _photos.every((p) => p.camera),
+        ));
+  }
+
   void _removePhoto(int index) {
     setState(() {
       final removed = _photos.removeAt(index);
@@ -261,13 +286,7 @@ class _PhotoImportPageState extends ConsumerState<_PhotoImportPage> {
               hasPhotos: _photos.isNotEmpty,
               busy: _picking,
               onAddPhotos: _addPhotos,
-              onPublish: () => Navigator.pop(
-                  context,
-                  PhotoImportSelection(
-                    _photos.map((p) => p.file).toList(),
-                    _place,
-                    _photos.every((p) => p.camera),
-                  )),
+              onPublish: _publish,
             ),
           ],
         ),

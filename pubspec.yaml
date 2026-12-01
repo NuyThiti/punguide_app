@@ -66,6 +66,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/config/
     - assets/icons/
     - assets/icons/styles/
     - assets/images/

@@ -38,6 +38,7 @@ PostPlace postPlaceFromSuggestion(SuggestedPlace place) => PostPlace(
       id: place.placeId ?? '',
       placeId: place.placeId,
       name: place.name,
+      category: place.category,
       latitude: place.latitude,
       longitude: place.longitude,
     );

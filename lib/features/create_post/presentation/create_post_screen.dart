@@ -23,6 +23,7 @@ import 'start_punguide_post.dart';
 import 'providers/place_pin_providers.dart';
 import 'widgets/photo_library_picker_screen.dart';
 import 'widgets/photo_manage_screen.dart';
+import 'widgets/add_heading_sheet.dart';
 import 'widgets/add_spot_menu.dart';
 import 'widgets/ai_generating_overlay.dart';
 import 'widgets/create_post_header.dart';
@@ -665,10 +666,23 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     if (!mounted || choice == null) return;
     switch (choice) {
       case AddSpotChoice.heading:
-        setState(() => block.headingRevealed = true);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) block.titleFocus.requestFocus();
+        // Named in its own sheet first; backing out adds no heading.
+        final name = await showAddHeadingSheet(
+          context,
+          places: [
+            for (final item in block.items)
+              if (item.place != null)
+                item.place!
+              else if ((item.location?.name?.trim() ?? '').isNotEmpty)
+                PostPlace(id: '', name: item.location!.name!.trim()),
+          ],
+        );
+        if (!mounted || name == null) return;
+        setState(() {
+          block.title.text = name;
+          block.headingRevealed = true;
         });
+        _saveLocal();
       case AddSpotChoice.content:
         await _addContentFromPhotos(_currentBlockIndex);
       case AddSpotChoice.nextSpot:
@@ -780,6 +794,15 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       about: _about,
       place: _postPlace,
       accountFix: _accountFix,
+      // The spots' places pick which title chips the sheet offers.
+      spotPlaces: [
+        for (final block in _blocks)
+          for (final item in block.items)
+            if (item.place != null)
+              item.place!
+            else if ((item.location?.name?.trim() ?? '').isNotEmpty)
+              PostPlace(id: '', name: item.location!.name!.trim()),
+      ],
     );
     if (result == null || !mounted) return;
     setState(() {

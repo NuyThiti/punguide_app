@@ -1,3 +1,7 @@
+import 'dart:io';
+import 'package:pluno/features/create_post/domain/services/title_suggestion_engine.dart';
+import 'package:pluno/features/create_post/presentation/providers/title_suggestion_providers.dart';
+import 'package:pluno/features/create_post/presentation/widgets/title_suggestion_chips.dart';
 import 'package:pluno/core/api/models/trip_content.dart';
 import 'package:pluno/core/api/models/trip.dart';
 import 'dart:async';
@@ -11,6 +15,7 @@ import 'package:pluno/core/api/api_providers.dart';
 import 'package:pluno/core/router/app_router.dart';
 import 'package:pluno/features/create_post/domain/models/post_draft.dart';
 import 'package:pluno/features/create_post/presentation/create_post_screen.dart';
+import 'package:pluno/features/create_post/presentation/widgets/add_heading_sheet.dart';
 import 'package:pluno/features/create_post/presentation/widgets/create_post_header.dart';
 import 'package:pluno/features/create_post/presentation/widgets/post_action_bar.dart';
 import 'package:pluno/features/create_post/presentation/widgets/post_block.dart';
@@ -191,6 +196,11 @@ Widget _harness(
       // straight away with whatever the test set in [_nextSpotChoice].
       punGuidePhotoFlowProvider
           .overrideWithValue((context, ref) async => _nextSpotChoice),
+      // Title chips from the real templates; an asset read would never
+      // settle under the fake clock.
+      titleSuggestionEngineProvider.overrideWith((ref) async =>
+          TitleSuggestionEngine(TitleSuggestionConfig.fromJsonString(
+              File(titleSuggestionsAsset).readAsStringSync()))),
       ...extra,
     ],
     child: MaterialApp.router(
@@ -342,6 +352,10 @@ Future<void> _settleImport(WidgetTester tester) async {
       await tester.ensureVisible(create);
       await tester.tap(create, warnIfMissed: false);
     }
+    // No place picked: the add-location alert asks first; go on without.
+    if (find.text('ข้ามไปก่อน').hitTestable().evaluate().isNotEmpty) {
+      await tester.tap(find.text('ข้ามไปก่อน').hitTestable());
+    }
     if (find.text('ใช้รูปเขียนต่อเอง').hitTestable().evaluate().isNotEmpty) {
       await tester.tap(find.text('ใช้รูปเขียนต่อเอง').hitTestable());
     }
@@ -372,6 +386,18 @@ Future<void> _tapAddMenu(WidgetTester tester, String option) async {
   await tester.tap(find.byType(AddMenuButton));
   await tester.pumpAndSettle();
   await tester.tap(find.text(option));
+  await tester.pumpAndSettle();
+}
+
+/// "เพิ่มหัวข้อ" → names it in the heading sheet → เพิ่ม.
+Future<void> _addHeading(WidgetTester tester, String name) async {
+  await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
+  await tester.enterText(
+      find.descendant(
+          of: find.byType(BottomSheet), matching: find.byType(TextField)),
+      name);
+  await tester.pump();
+  await tester.tap(find.byKey(addHeadingConfirmKey));
   await tester.pumpAndSettle();
 }
 
@@ -1228,6 +1254,38 @@ void main() {
     expect(adapter.paths.any((p) => p.contains('/details')), isFalse);
   });
 
+  testWidgets('สร้างโพสเลย with no place asks to add a location first',
+      (tester) async {
+    final previous = ImagePickerPlatform.instance;
+    ImagePickerPlatform.instance = _TripPicker(Future.value([
+      _UnreadablePhoto('assets/images/puntok_osaka.jpg'),
+    ]));
+    addTearDown(() => ImagePickerPlatform.instance = previous);
+    final adapter = FakeAdapter({});
+    await _pumpComposer(tester, adapter: adapter);
+    await _tapImport(tester);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('สร้างโพสเลย'));
+    await tester.pumpAndSettle();
+    expect(find.text('เพิ่มสถานที่ก่อนไหม?'), findsOneWidget);
+
+    // Tapping outside stays on the page and sends nothing.
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('เพิ่มสถานที่ก่อนไหม?'), findsNothing);
+    expect(find.text('สร้างโพสเลย'), findsOneWidget);
+    expect(adapter.paths.where((p) => p.contains('/contents/generate')),
+        isEmpty);
+
+    // เพิ่มสถานที่ opens the place picker.
+    await tester.tap(find.text('สร้างโพสเลย'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('เพิ่มสถานที่'));
+    await tester.pumpAndSettle();
+    expect(find.text('ค้นหาสถานที่'), findsOneWidget);
+  });
+
   testWidgets('manual retry freezes the body and a new import gets a new key',
       (tester) async {
     final previous = ImagePickerPlatform.instance;
@@ -1256,6 +1314,10 @@ void main() {
     await _tapImport(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.text('สร้างโพสเลย'));
+    await tester.pumpAndSettle();
+    if (find.text('ข้ามไปก่อน').evaluate().isNotEmpty) {
+      await tester.tap(find.text('ข้ามไปก่อน'));
+    }
     for (var i = 0;
         i < 60 && find.text('ลองอีกครั้ง').evaluate().isEmpty;
         i++) {
@@ -2872,8 +2934,7 @@ void main() {
     expect(find.text('ส่วนที่สอง'), findsOneWidget);
   });
 
-  testWidgets(
-      '"เพิ่มหัวข้อ" reveals the heading row, focused and ready to type',
+  testWidgets('"เพิ่มหัวข้อ" names the heading in its own sheet first',
       (tester) async {
     await _pumpComposer(tester);
 
@@ -2884,26 +2945,75 @@ void main() {
     expect(_headingChip, findsNothing);
 
     await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
+    expect(find.text('หมวดหมู่ (ไม่บังคับ)'), findsOneWidget);
+    // Nothing named yet, so nothing to add.
+    expect(
+        tester
+            .widget<FilledButton>(find.byKey(addHeadingConfirmKey))
+            .onPressed,
+        isNull);
 
-    // The row is up, and already focused — the same door, with the field
-    // waiting behind it rather than a second tap away.
-    expect(find.text('ชื่อหัวข้อ  (เช่น รวมร้านอาหาร, จุดห้ามพลาด)'),
-        findsOneWidget);
-    expect(tester.widget<PostBlock>(find.byType(PostBlock)).titleFocus.hasFocus,
-        isTrue);
+    // A category pill fills the name, and tapping it again takes it off.
+    await tester.tap(find.widgetWithText(InkWell, 'คาเฟ่'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(InkWell, 'คาเฟ่'));
+    await tester.pump();
+    await tester.ensureVisible(find.widgetWithText(InkWell, 'ที่พัก'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, 'ที่พัก'));
+    await tester.pump();
+    await tester.tap(find.byKey(addHeadingConfirmKey));
+    await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField).first, 'ร้านอาหารที่ต้องแวะ');
+    expect(
+        tester.widget<PostBlock>(find.byType(PostBlock)).titleController.text,
+        'ที่พัก');
+    expect(find.text('หมวดหมู่ (ไม่บังคับ)'), findsNothing);
+  });
+
+  testWidgets('the heading sheet offers title chips for the picked category',
+      (tester) async {
+    await _pumpComposer(tester);
+    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
+    Finder chip(String t) => find.widgetWithText(TitleSuggestionChip, t);
+
+    // No place and no pill yet: General titles.
+    expect(chip('แจกพิกัดที่เที่ยว'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(InkWell, 'คาเฟ่'));
+    await tester.pump();
+    expect(chip('คาเฟ่ลับที่อยากบอกต่อ'), findsOneWidget);
+
+    // A title chip replaces the name but keeps the pill picked.
+    await tester.tap(chip('คาเฟ่ลับที่อยากบอกต่อ'));
+    await tester.pump();
+    expect(chip('คาเฟ่ถ่ายรูปสวย'), findsOneWidget);
+    await tester.tap(find.byKey(addHeadingConfirmKey));
     await tester.pumpAndSettle();
     expect(
         tester.widget<PostBlock>(find.byType(PostBlock)).titleController.text,
-        'ร้านอาหารที่ต้องแวะ');
+        'คาเฟ่ลับที่อยากบอกต่อ');
+  });
+
+  testWidgets('closing the heading sheet adds no heading', (tester) async {
+    await _pumpComposer(tester);
+    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
+    await tester.tap(find.text('ร้านห้ามพลาด'));
+    await tester.pump();
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ชื่อหัวข้อ  (เช่น รวมร้านอาหาร, จุดห้ามพลาด)'),
+        findsNothing);
+    expect(
+        tester.widget<PostBlock>(find.byType(PostBlock)).titleController.text,
+        isEmpty);
   });
 
   testWidgets('the heading row\'s × hides it again and drops its name',
       (tester) async {
     await _pumpComposer(tester);
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    await tester.enterText(find.byType(TextField).first, 'ร้านอาหารที่ต้องแวะ');
+    await _addHeading(tester, 'ร้านอาหารที่ต้องแวะ');
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('ซ่อนหัวข้อ'));
@@ -2917,16 +3027,16 @@ void main() {
         isEmpty);
 
     // And it can come back from the same menu.
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    expect(find.text('ชื่อหัวข้อ  (เช่น รวมร้านอาหาร, จุดห้ามพลาด)'),
-        findsOneWidget);
+    await _addHeading(tester, 'ที่เที่ยว');
+    expect(
+        tester.widget<PostBlock>(find.byType(PostBlock)).titleController.text,
+        'ที่เที่ยว');
   });
 
   testWidgets('a heading that has text stays put when focus moves on',
       (tester) async {
     await _pumpComposer(tester);
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    await tester.enterText(find.byType(TextField).first, 'ร้านอาหารที่ต้องแวะ');
+    await _addHeading(tester, 'ร้านอาหารที่ต้องแวะ');
     await tester.pumpAndSettle();
 
     // Tapping the story takes focus away; the heading must not vanish under
@@ -2940,8 +3050,7 @@ void main() {
       'เพิ่มเนื้อหา adds another item under the same heading, not a new spot',
       (tester) async {
     await _pumpComposer(tester);
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    await tester.enterText(find.byType(TextField).first, 'ที่พัก');
+    await _addHeading(tester, 'ที่พัก');
     await tester.pumpAndSettle();
     await tester.enterText(_bodyField().first, 'โรงแรมรัตนโกสินทร์');
     await tester.pumpAndSettle();
@@ -2969,8 +3078,7 @@ void main() {
   testWidgets('deleting a content item keeps the heading and the other items',
       (tester) async {
     await _pumpComposer(tester);
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    await tester.enterText(find.byType(TextField).first, 'ที่พัก');
+    await _addHeading(tester, 'ที่พัก');
     await tester.pumpAndSettle();
     await tester.enterText(_bodyField().first, 'โรงแรมรัตนโกสินทร์');
     await _tapAddMenu(tester, 'เพิ่มเนื้อหา');
@@ -3328,8 +3436,7 @@ void main() {
     );
     addTearDown(() => _nextSpotChoice = _emptyNextSpot);
     await _pumpComposer(tester, adapter: _placesAdapter());
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    await tester.enterText(find.byType(TextField).first, 'ที่พัก');
+    await _addHeading(tester, 'ที่พัก');
     await tester.enterText(_bodyField().first, 'ส่วนแรก');
     await tester.pumpAndSettle();
     await _confirmPlace(tester);
@@ -3353,8 +3460,7 @@ void main() {
     _nextSpotChoice = null;
     addTearDown(() => _nextSpotChoice = _emptyNextSpot);
     await _pumpComposer(tester, adapter: _placesAdapter());
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    await tester.enterText(find.byType(TextField).first, 'ที่พัก');
+    await _addHeading(tester, 'ที่พัก');
     await tester.enterText(_bodyField().first, 'ส่วนแรก');
     await tester.pumpAndSettle();
 
@@ -3789,8 +3895,7 @@ void main() {
   testWidgets('each content item keeps its own Trip Hack independently',
       (tester) async {
     await _pumpComposer(tester);
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    await tester.enterText(find.byType(TextField).first, 'ที่พัก');
+    await _addHeading(tester, 'ที่พัก');
     await tester.pumpAndSettle();
     await tester.enterText(_bodyField().first, 'เดินเล่น');
     await tester.pumpAndSettle();
@@ -3821,8 +3926,7 @@ void main() {
   testWidgets('Next blocks on a second item missing its own location',
       (tester) async {
     await _pumpComposer(tester, adapter: _placesAdapter());
-    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
-    await tester.enterText(find.byType(TextField).first, 'ที่พัก');
+    await _addHeading(tester, 'ที่พัก');
     await tester.pumpAndSettle();
     await tester.enterText(_bodyField().first, 'เดินเล่น');
     await _confirmPlace(tester);

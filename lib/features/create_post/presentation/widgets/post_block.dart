@@ -511,9 +511,10 @@ class _PostBlockContentItem extends StatelessWidget {
     final suggested =
         item.location?.status == ContentLocationStatus.suggested ||
             (item.legacyMapId != null && item.location == null);
-    final menuButton = item.imagePaths.length == 1 ||
-            onRemoveItem != null ||
-            onRemoveSpot != null
+    // Only once there is something to remove: a second content set, or
+    // another spot. Moving a lone photo alone is not worth the ⋮ — จัดการรูป
+    // already has ย้ายรูป.
+    final menuButton = onRemoveItem != null || onRemoveSpot != null
         ? IconButton(
             onPressed: () => _showItemMenu(context),
             icon: const Icon(Icons.more_vert, size: 20),
@@ -976,7 +977,9 @@ class _BlockPhoto extends StatelessWidget {
             ),
           ),
         ),
-        if (onSelectCover != null && !unavailable)
+        // With จัดการรูป on the photo, the cover pick and removal live in
+        // that screen; the photo itself carries only the one pill.
+        if (onManage == null && onSelectCover != null && !unavailable)
           Positioned(
             bottom: 8,
             left: 8,
@@ -1002,23 +1005,24 @@ class _BlockPhoto extends StatelessWidget {
             right: 10,
             child: _ManagePill(more: null, onTap: onManage!),
           ),
-        Positioned(
-          top: 8,
-          right: 8,
-          child: GestureDetector(
-            onTap: onClear,
-            child: Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.5),
-                shape: BoxShape.circle,
+        if (onManage == null)
+          Positioned(
+            top: 8,
+            right: 8,
+            child: GestureDetector(
+              onTap: onClear,
+              child: Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.5),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close, size: 17, color: Colors.white),
               ),
-              child: const Icon(Icons.close, size: 17, color: Colors.white),
             ),
           ),
-        ),
       ],
     );
   }

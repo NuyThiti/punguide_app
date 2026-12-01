@@ -13,6 +13,10 @@ import '../../domain/models/post_draft.dart';
 import 'place_pin_picker.dart';
 import 'post_about_trip.dart';
 import 'post_audience_chip.dart';
+import 'title_suggestion_chips.dart';
+import '../providers/title_suggestion_providers.dart';
+import '../../domain/services/title_category_resolver.dart';
+import '../../domain/services/title_suggestion_engine.dart';
 
 /// The card at the top of the page: what the post is called, what kind of
 /// trip it was, and — only when [audience] is given — who is posting and
@@ -302,6 +306,7 @@ Future<PostTitleResult?> showPostTitleSheet(
   PostAboutTrip about = const PostAboutTrip(),
   PostPlace? place,
   UserLocation? accountFix,
+  List<PostPlace> spotPlaces = const [],
 }) {
   return showModalBottomSheet<PostTitleResult>(
     context: context,
@@ -315,6 +320,7 @@ Future<PostTitleResult?> showPostTitleSheet(
       about: about,
       place: place,
       accountFix: accountFix,
+      spotPlaces: spotPlaces,
     ),
   );
 }
@@ -327,7 +333,12 @@ class _PostTitleSheet extends ConsumerStatefulWidget {
     required this.about,
     required this.place,
     this.accountFix,
+    this.spotPlaces = const [],
   });
+
+  /// The places pinned on the post's spots. With the post's own place they
+  /// decide which kind of rule-based title chips to show.
+  final List<PostPlace> spotPlaces;
 
   final String title;
   final List<TravelStyle> styles;
@@ -391,10 +402,43 @@ class _PostTitleSheetState extends ConsumerState<_PostTitleSheet> {
     setState(() => _custom.add(value));
   }
 
+  static const _resolver = TitleCategoryResolver();
+
+  /// Every place the post names, without repeats: the sheet's own place
+  /// (which follows the picker live) and then the spots'.
+  List<PostPlace> get _postPlaces {
+    final seen = <String>{};
+    return [
+      if (_place != null) _place!,
+      ...widget.spotPlaces,
+    ].where((p) => p.name.trim().isNotEmpty && seen.add(p.name.trim())).toList();
+  }
+
+  /// Rule-based chips, recomputed on every build so they follow the place
+  /// picker; the title itself is only ever changed by a tap.
+  List<String> get _ruleSuggestions {
+    final engine = ref.watch(titleSuggestionEngineProvider).valueOrNull;
+    if (engine == null) return const [];
+    final places = _postPlaces;
+    return engine.suggest(
+      _resolver.ofPost(places),
+      context: TitleSuggestionContext.fromPlaces(places),
+    );
+  }
+
   /// What `POST /ai/title-suggestions` last answered; empty until asked.
   List<String> _suggestions = const [];
   bool _suggesting = false;
   String? _suggestError;
+
+  /// Set by a 429. The limit is per account per hour, so the button stays
+  /// off for a while rather than letting every tap fail the same way.
+  DateTime? _suggestPausedUntil;
+  static const _suggestPause = Duration(minutes: 10);
+
+  bool get _suggestPaused =>
+      _suggestPausedUntil != null &&
+      DateTime.now().isBefore(_suggestPausedUntil!);
 
   /// The location the names are about: the post's own place. The account's
   /// fix is only a hint and the post may be about somewhere else entirely.
@@ -409,11 +453,7 @@ class _PostTitleSheetState extends ConsumerState<_PostTitleSheet> {
   /// counts against the hourly limit (60 per account).
   Future<void> _suggestTitles() async {
     final location = _suggestLocation;
-    if (_suggesting) return;
-    if (location == null) {
-      setState(() => _suggestError = 'เลือกสถานที่ก่อน แล้วค่อยให้ช่วยคิดชื่อ');
-      return;
-    }
+    if (_suggesting || location == null || _suggestPaused) return;
     FocusManager.instance.primaryFocus?.unfocus();
     final category = _picked.isNotEmpty
         ? styleByLabel.entries
@@ -441,9 +481,14 @@ class _PostTitleSheetState extends ConsumerState<_PostTitleSheet> {
       });
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _suggestError = e.statusCode == 429
-          ? 'ขอชื่อบ่อยเกินไป ลองใหม่ภายหลัง'
-          : 'แนะนำชื่อไม่สำเร็จ ลองใหม่อีกครั้ง');
+      setState(() {
+        if (e.statusCode == 429) {
+          _suggestPausedUntil = DateTime.now().add(_suggestPause);
+          _suggestError = 'ขอชื่อบ่อยเกินไป ลองใหม่ภายหลัง';
+        } else {
+          _suggestError = 'แนะนำชื่อไม่สำเร็จ ลองใหม่อีกครั้ง';
+        }
+      });
     } catch (_) {
       if (!mounted) return;
       setState(() => _suggestError = 'แนะนำชื่อไม่สำเร็จ ลองใหม่อีกครั้ง');
@@ -587,6 +632,10 @@ class _PostTitleSheetState extends ConsumerState<_PostTitleSheet> {
                         _TitleSuggestions(
                           suggestions: _suggestions,
                           loading: _suggesting,
+                          // Off until there is a location to name the post
+                          // after, and for a while after a 429.
+                          enabled: _suggestLocation != null && !_suggestPaused,
+                          ruleSuggestions: _ruleSuggestions,
                           error: _suggestError,
                           current: _controller.text.trim(),
                           onAsk: _suggestTitles,
@@ -861,21 +910,28 @@ class _PostTitleSheetState extends ConsumerState<_PostTitleSheet> {
   }
 }
 
-/// The AI shortcut under the title: one "แนะนำชื่อ" pill, then the names it
-/// came back with as chips. Picking one fills the title, which stays
-/// editable; "แนะนำใหม่" asks again with the same context.
+/// The shortcuts under the title: the AI "แนะนำชื่อ" pill leads one
+/// sideways row, then whatever it answered, then the rule-based names for
+/// this kind of post. Picking one fills the title, which stays editable.
 class _TitleSuggestions extends StatelessWidget {
   const _TitleSuggestions({
     required this.suggestions,
+    required this.ruleSuggestions,
     required this.loading,
+    required this.enabled,
     required this.error,
     required this.current,
     required this.onAsk,
     required this.onPick,
   });
 
+  /// What the AI answered; empty until asked.
   final List<String> suggestions;
+
+  /// From [TitleSuggestionEngine] — always there, even with no title.
+  final List<String> ruleSuggestions;
   final bool loading;
+  final bool enabled;
   final String? error;
   final String current;
   final VoidCallback onAsk;
@@ -883,105 +939,77 @@ class _TitleSuggestions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Material(
-            color: AppColors.postPurpleSoft,
-            borderRadius: BorderRadius.circular(99),
-            child: InkWell(
-              onTap: loading ? null : onAsk,
-              borderRadius: BorderRadius.circular(99),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (loading)
-                      const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.postPurple),
-                      )
-                    else
-                      SvgPicture.asset('assets/icons/ai_sparkle.svg',
-                          width: 16, height: 16),
-                    const SizedBox(width: 6),
-                    Text(
-                      loading
-                          ? 'กำลังคิดชื่อ…'
-                          : suggestions.isEmpty
-                              ? 'แนะนำชื่อ'
-                              : 'แนะนำใหม่',
-                      style: const TextStyle(
-                        color: AppColors.postPurple,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          for (final title in suggestions)
-            _SuggestionChip(
-              label: title,
-              selected: title == current,
-              onTap: () => onPick(title),
-            ),
-          if (error != null)
-            Text(
-              error!,
-              style: const TextStyle(color: AppColors.muted, fontSize: 12),
-            ),
+    final titles = <String>[
+      ...suggestions,
+      for (final title in ruleSuggestions)
+        if (!suggestions.contains(title)) title,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TitleSuggestionChips(
+          suggestions: titles,
+          current: current,
+          onPick: onPick,
+          leading: _aiPill(),
+        ),
+        if (error != null) ...[
+          const SizedBox(height: 6),
+          Text(error!,
+              style: const TextStyle(color: AppColors.muted, fontSize: 12)),
         ],
-      ),
+      ],
     );
   }
-}
 
-class _SuggestionChip extends StatelessWidget {
-  const _SuggestionChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _aiPill() {
     return Material(
-      color: selected ? AppColors.postPurple : Colors.white,
-      shape: StadiumBorder(
-        side: BorderSide(
-            color: selected ? AppColors.postPurple : AppColors.chipBorder),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const StadiumBorder(),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.white : AppColors.foreground,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
+        color: enabled || loading
+            ? AppColors.postPurpleSoft
+            : AppColors.line,
+        borderRadius: BorderRadius.circular(99),
+        child: InkWell(
+          onTap: loading || !enabled ? null : onAsk,
+          borderRadius: BorderRadius.circular(99),
+          child: Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (loading)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppColors.postPurple),
+                  )
+                else
+                  Opacity(
+                    opacity: enabled ? 1 : 0.4,
+                    child: SvgPicture.asset('assets/icons/ai_sparkle.svg',
+                        width: 16, height: 16),
+                  ),
+                const SizedBox(width: 6),
+                Text(
+                  loading
+                      ? 'กำลังคิดชื่อ…'
+                      : suggestions.isEmpty
+                          ? 'แนะนำชื่อ'
+                          : 'แนะนำใหม่',
+                  style: TextStyle(
+                    color: enabled || loading
+                        ? AppColors.postPurple
+                        : AppColors.muted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
