@@ -420,6 +420,8 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
               children: [
                 Flexible(
                   child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -465,6 +467,8 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
                         ),
                         const SizedBox(height: 16),
                         TextField(
+                          onTapOutside: (_) =>
+                              FocusManager.instance.primaryFocus?.unfocus(),
                           controller: _controller,
                           maxLength: 200,
                           autofocus: widget.title.trim().isEmpty,
@@ -625,6 +629,8 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
                             border: Border.all(color: AppColors.chipBorder),
                           ),
                           child: TextField(
+                            onTapOutside: (_) =>
+                                FocusManager.instance.primaryFocus?.unfocus(),
                             controller: _overview,
                             maxLines: null,
                             expands: true,
@@ -651,6 +657,9 @@ class _PostTitleSheetState extends State<_PostTitleSheet> {
                             children: [
                               Expanded(
                                 child: TextField(
+                                  onTapOutside: (_) => FocusManager
+                                      .instance.primaryFocus
+                                      ?.unfocus(),
                                   controller: _budget,
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
@@ -876,6 +885,7 @@ class _AddActivityDialogState extends State<_AddActivityDialog> {
     return AlertDialog(
       title: const Text('เพิ่มกิจกรรม'),
       content: TextField(
+        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
         controller: _controller,
         autofocus: true,
         maxLength: 100,

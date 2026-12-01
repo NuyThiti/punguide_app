@@ -335,6 +335,9 @@ class _TitleRowState extends State<_TitleRow> {
         const SizedBox(width: 6),
         Expanded(
           child: TextField(
+            // iOS draws no Done key on a multiline field — a tap anywhere else
+            // puts the keyboard away.
+            onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
             controller: widget.controller,
             maxLength: 200,
             focusNode: widget.focusNode,
@@ -508,7 +511,6 @@ class _PostBlockContentItem extends StatelessWidget {
     final suggested =
         item.location?.status == ContentLocationStatus.suggested ||
             (item.legacyMapId != null && item.location == null);
-    final hasLocationRow = pinned || locationHasError;
     final menuButton = item.imagePaths.length == 1 ||
             onRemoveItem != null ||
             onRemoveSpot != null
@@ -532,24 +534,18 @@ class _PostBlockContentItem extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // No location row to share it with — the ⋮ gets a row of its
-            // own instead of going missing.
-            if (menuButton != null && !hasLocationRow)
-              Align(alignment: Alignment.centerRight, child: menuButton),
-            // The row itself is only worth showing once there's something to
-            // show — a pinned place, or a validation error to explain. The
-            // empty, nothing-picked-yet state is the chip's job now.
-            if (hasLocationRow)
-              _LocationRow(
-                key: locationFieldKey,
-                label: label,
-                sublabel: sublabel,
-                pinned: pinned,
-                onTap: onPickPlace,
-                hasError: locationHasError,
-                errorText: locationErrorText,
-                trailing: menuButton,
-              ),
+            // Always shown — "Add Location*" until a place is pinned, since
+            // the สถานที่ shortcut is gone.
+            _LocationRow(
+              key: locationFieldKey,
+              label: label,
+              sublabel: sublabel,
+              pinned: pinned,
+              onTap: onPickPlace,
+              hasError: locationHasError,
+              errorText: locationErrorText,
+              trailing: menuButton,
+            ),
             if (suggested && onConfirmLocation != null)
               Align(
                 alignment: Alignment.centerLeft,
@@ -561,7 +557,10 @@ class _PostBlockContentItem extends StatelessWidget {
                 ),
               ),
             const _Hairline(),
-            if (item.imagePaths.length == 1) ...[
+            if (item.imagePaths.isEmpty) ...[
+              const SizedBox(height: 12),
+              _AddPhotosPlaceholder(onTap: onPickImage),
+            ] else if (item.imagePaths.length == 1) ...[
               const SizedBox(height: 12),
               DragTarget<PostPhotoMove>(
                 onAcceptWithDetails: (details) =>
@@ -590,6 +589,7 @@ class _PostBlockContentItem extends StatelessWidget {
                           ? null
                           : () => onSelectCover!(item.imagePaths[0]),
                       onClear: () => onRemoveImage(0),
+                      onManage: onManagePhotos,
                       onView: () =>
                           showFullImages(context, urls: item.imagePaths),
                     ),
@@ -613,6 +613,10 @@ class _PostBlockContentItem extends StatelessWidget {
               ),
             ],
             TextField(
+              // iOS draws no Done key on a multiline field — a tap anywhere else
+              // puts the keyboard away.
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               controller: item.bodyController,
               maxLength: 10000,
               minLines: 3,
@@ -641,42 +645,15 @@ class _PostBlockContentItem extends StatelessWidget {
             ),
             const _Hairline(),
             const SizedBox(height: 14),
-            // Shortcuts for the two things a spot most often still needs,
-            // beside the details card that holds everything else.
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PostAddChip.tile(
-                  asset: 'assets/icons/add_photo_alternate.svg',
-                  tooltip: 'รูปภาพ',
-                  label: 'รูปภาพ',
-                  onTap: onPickImage,
-                ),
-                const SizedBox(width: 8),
-                // Once a place is pinned its own row says where; the
-                // shortcut has nothing left to add.
-                if (!pinned) ...[
-                  PostAddChip.tile(
-                    asset: 'assets/icons/location_pin.svg',
-                    tooltip: 'Add Location',
-                    label: 'สถานที่',
-                    onTap: onPickPlace,
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: _DetailsCard(
-                    details: item.details,
-                    onOpen: () => _showDetailsSheet(context),
-                    onEdit: (detail) => onExtra(switch (detail) {
-                      PostSpotDetail.time => PostSpotExtra.recommendTime,
-                      PostSpotDetail.transport => PostSpotExtra.howToGetHere,
-                      PostSpotDetail.hack => PostSpotExtra.tripHack,
-                      PostSpotDetail.contact => PostSpotExtra.contact,
-                    }),
-                  ),
-                ),
-              ],
+            _DetailsCard(
+              details: item.details,
+              onOpen: () => _showDetailsSheet(context),
+              onEdit: (detail) => onExtra(switch (detail) {
+                PostSpotDetail.time => PostSpotExtra.recommendTime,
+                PostSpotDetail.transport => PostSpotExtra.howToGetHere,
+                PostSpotDetail.hack => PostSpotExtra.tripHack,
+                PostSpotDetail.contact => PostSpotExtra.contact,
+              }),
             ),
           ],
         ),
@@ -964,7 +941,11 @@ class _BlockPhoto extends StatelessWidget {
       this.isCover = false,
       this.unavailable = false,
       this.onSelectCover,
+      this.onManage,
       this.onView});
+
+  /// "จัดการรูป" — the way to add more photos to a spot that has one.
+  final VoidCallback? onManage;
 
   final bool isCover;
   final bool unavailable;
@@ -1014,6 +995,12 @@ class _BlockPhoto extends StatelessWidget {
                 label: Text(isCover ? 'รูปหน้าปก' : 'ใช้เป็นหน้าปก'),
               ),
             ),
+          ),
+        if (onManage != null)
+          Positioned(
+            bottom: 10,
+            right: 10,
+            child: _ManagePill(more: null, onTap: onManage!),
           ),
         Positioned(
           top: 8,
@@ -1201,6 +1188,48 @@ class _PhotoTile extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A spot with no photos yet: one dashed, full-width "เพิ่มรูปภาพ" box.
+class _AddPhotosPlaceholder extends StatelessWidget {
+  const _AddPhotosPlaceholder({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'รูปภาพ',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: CustomPaint(
+          painter:
+              const PostDashedBorder(color: AppColors.postDashed, radius: 16),
+          child: SizedBox(
+            height: 112,
+            width: double.infinity,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SvgPicture.asset('assets/icons/add_photo_alternate.svg',
+                    width: 28, height: 28),
+                const SizedBox(height: 8),
+                const Text(
+                  'เพิ่มรูปภาพ',
+                  style: TextStyle(
+                    color: AppColors.postPurple,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

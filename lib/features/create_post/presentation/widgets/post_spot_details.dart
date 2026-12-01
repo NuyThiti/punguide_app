@@ -393,6 +393,7 @@ class _GoogleHours extends StatelessWidget {
             border: Border.all(color: AppColors.line),
           ),
           child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -519,6 +520,7 @@ class _TransportSheetState extends State<_TransportSheet> {
     return ComposerSheet(
       title: 'การเดินทาง',
       child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -553,6 +555,8 @@ class _TransportSheetState extends State<_TransportSheet> {
                 children: [
                   Expanded(
                     child: TextField(
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
                       controller: _cost,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
@@ -668,6 +672,8 @@ class _TripHackSheetState extends State<_TripHackSheet> {
               border: Border.all(color: AppColors.line),
             ),
             child: TextField(
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               controller: _text,
               maxLines: null,
               expands: true,
@@ -840,6 +846,8 @@ class _ContactField extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
+                  onTapOutside: (_) =>
+                      FocusManager.instance.primaryFocus?.unfocus(),
                   controller: controller,
                   autofocus: autofocus,
                   keyboardType: keyboardType,
@@ -1047,6 +1055,7 @@ class _AddModeDialogState extends State<_AddModeDialog> {
     return AlertDialog(
       title: const Text('เพิ่มรูปแบบการเดินทาง'),
       content: TextField(
+        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
         controller: _controller,
         autofocus: true,
         decoration: const InputDecoration(hintText: 'เช่น สองแถว'),

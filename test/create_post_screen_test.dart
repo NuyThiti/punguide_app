@@ -167,7 +167,7 @@ Future<void> _pickFromLibrary(WidgetTester tester) async {
   await tester.tap(find.text('ต่อไป'));
 }
 
-/// What "เพิ่มจุดถัดไป"'s photo flow answers with. By default nothing picked
+/// What the photo flow behind "เพิ่มจุดถัดไป" and "เพิ่มเนื้อหา" answers with. By default nothing picked
 /// and no place — just a fresh, empty spot, the way the button used to work.
 PostReviewChoice? _nextSpotChoice = _emptyNextSpot;
 const _emptyNextSpot = PostReviewChoice(
@@ -497,6 +497,24 @@ Future<void> _finishPublish(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 50));
     await tester
         .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+  }
+  await tester.pumpAndSettle();
+}
+
+/// The way into the photo picker for the first item: the empty spot's dashed
+/// "เพิ่มรูปภาพ" box, or — once it has a photo — จัดการรูป's add tile.
+Future<void> _openPhotoAdder(WidgetTester tester) async {
+  final empty = find.byTooltip('รูปภาพ');
+  if (empty.evaluate().isNotEmpty) {
+    await tester.ensureVisible(empty.first);
+    await tester.pumpAndSettle();
+    await tester.tap(empty.first);
+  } else {
+    await tester.ensureVisible(find.text('จัดการรูป').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('จัดการรูป').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('เพิ่มรูป'));
   }
   await tester.pumpAndSettle();
 }
@@ -2046,9 +2064,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('ปิด'));
     await tester.pumpAndSettle();
-    // Something is written, so leaving asks first.
+    // Something is written, so leaving asks first; tapping outside stays.
     expect(find.text('บันทึกฉบับร่าง?'), findsOneWidget);
-    await tester.tap(find.text('แก้ไขต่อ'));
+    await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     // The picker answers late; it must not land in the composer.
     pending.complete([_UnreadablePhoto('late.jpg')]);
@@ -2199,7 +2217,7 @@ void main() {
     });
     await _pumpComposer(tester, adapter: adapter);
     for (var i = 0; i < 2; i++) {
-      await _tapSpotOption(tester, find.byTooltip('รูปภาพ'));
+      await _openPhotoAdder(tester);
       await _pickFromLibrary(tester);
       // Bounded, not `pumpAndSettle`: the eager upload behind the pick runs
       // through real async work (EXIF off an isolate, then the upload
@@ -2373,7 +2391,7 @@ void main() {
     addTearDown(() => ImagePickerPlatform.instance = previousPicker);
     await _pumpComposer(tester);
     for (var i = 0; i < 2; i++) {
-      await _tapSpotOption(tester, find.byTooltip('รูปภาพ'));
+      await _openPhotoAdder(tester);
       await _pickFromLibrary(tester);
       await tester.pumpAndSettle();
     }
@@ -2497,30 +2515,25 @@ void main() {
         findsNothing);
     // About trip is written in the Title sheet, so it is not on the page.
     expect(find.text('About trip'), findsNothing);
-    // The full "Add Location" row only shows once there's a place (or an
-    // error) to show — an empty spot's only entry point is the chip now.
-    expect(find.text('Add Location'), findsNothing);
+    // "Add Location" is always its own row now — the shortcut beside the
+    // details card is gone.
+    expect(find.text('Add Location'), findsOneWidget);
     expect(find.text('Location'), findsNothing);
     expect(find.text('Tell us about your trip..'), findsOneWidget);
 
-    // Under the story: the รูปภาพ and สถานที่ shortcuts, then the details
-    // card, whose sheet holds the four detail rows.
+    // No photo yet: one dashed "เพิ่มรูปภาพ" box. Under the story there are
+    // no shortcuts any more — just the details card, whose sheet holds the
+    // four detail rows.
+    expect(find.text('เพิ่มรูปภาพ'), findsOneWidget);
     List<String> chipLabels() => tester
         .widgetList<PostAddChip>(find.byType(PostAddChip))
         .map((w) => w.label)
         .whereType<String>()
         .toList();
-    expect(chipLabels(), ['รูปภาพ', 'สถานที่']);
-    expect(
-        tester
-            .widgetList<PostAddChip>(find.byType(PostAddChip))
-            .every((w) => w.tile),
-        isTrue);
+    expect(chipLabels(), isEmpty);
     expect(find.text('รายละเอียด'), findsOneWidget);
     await _openDetails(tester);
     expect(chipLabels(), [
-      'รูปภาพ',
-      'สถานที่',
       PostSpotExtra.recommendTime.label,
       PostSpotExtra.howToGetHere.label,
       PostSpotExtra.contact.label,
@@ -2681,8 +2694,8 @@ void main() {
     expect(
         find.text('เก็บทริปนี้ไว้ แล้วกลับมาแก้ไขต่อภายหลัง'), findsOneWidget);
 
-    // แก้ไขต่อ stays, with nothing sent.
-    await tester.tap(find.text('แก้ไขต่อ'));
+    // Tapping outside stays, with nothing sent.
+    await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(find.text('บันทึกฉบับร่าง?'), findsNothing);
     expect(find.byType(CreatePostScreen), findsOneWidget);
@@ -2695,6 +2708,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(adapter.paths, contains('POST /trips/posts'));
     expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('ยกเลิก leaves without saving anything', (tester) async {
+    final adapter = FakeAdapter({});
+    await _pumpComposer(tester, adapter: adapter);
+    await tester.enterText(find.byType(TextField).first, 'ไม่เก็บ');
+    final router = GoRouter.of(tester.element(find.byType(CreatePostScreen)));
+
+    await tester.tap(find.byTooltip('ปิด'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ยกเลิก'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('home'), findsOneWidget);
+    expect(adapter.paths, isEmpty);
+    router.go('/posts/create');
+    await tester.pumpAndSettle();
+    expect(find.text('ไม่เก็บ'), findsNothing);
   });
 
   testWidgets('เพิ่มจุดต่อไป appends a spot and lands on it', (tester) async {
@@ -3140,9 +3171,8 @@ void main() {
 
     await _pumpComposer(tester, adapter: adapter);
 
-    // Nothing is pinned yet, so the full row is hidden — the chip alongside
-    // the Trip Hack group is the only entry point.
-    await _tapSpotOption(tester, find.byTooltip('Add Location'));
+    // Nothing is pinned yet, so the row reads "Add Location".
+    await _tapSpotOption(tester, find.text('Add Location'));
 
     // The sheet opens on its own header, and with no location answered yet it
     // offers to turn location services on instead of guessing a point.
@@ -3180,9 +3210,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Akha Ama Coffee'), findsNothing);
-    // With the pin gone, and no error flagged, the row hides again — the
-    // chip is once again the only entry point.
-    expect(find.text('Add Location'), findsNothing);
+    // With the pin gone the row goes back to its "Add Location" prompt.
+    expect(find.text('Add Location'), findsOneWidget);
   });
 
   testWidgets('a chosen photo fills the width above its place row',
@@ -3280,6 +3309,60 @@ void main() {
     await _tapAddMenu(tester, 'เพิ่มจุดถัดไป');
 
     expect(find.byType(TripSpotPagination), findsNothing);
+  });
+
+  testWidgets(
+      'เพิ่มเนื้อหา runs the photo flow and adds the content below, same section',
+      (tester) async {
+    _nextSpotChoice = PostReviewChoice(
+      selection: PhotoImportSelection(
+        [XFile('assets/images/puntok_osaka.jpg')],
+        const PostPlace(id: 'place-9', name: 'สนามหลวง'),
+        false,
+        metadata: const {
+          'assets/images/puntok_osaka.jpg':
+              TripPhoto('assets/images/puntok_osaka.jpg'),
+        },
+      ),
+      useAi: false,
+    );
+    addTearDown(() => _nextSpotChoice = _emptyNextSpot);
+    await _pumpComposer(tester, adapter: _placesAdapter());
+    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
+    await tester.enterText(find.byType(TextField).first, 'ที่พัก');
+    await tester.enterText(_bodyField().first, 'ส่วนแรก');
+    await tester.pumpAndSettle();
+    await _confirmPlace(tester);
+
+    await _tapAddMenu(tester, 'เพิ่มเนื้อหา');
+    await tester.pumpAndSettle();
+
+    // Still one section — no pagination — now with two items, the reviewed
+    // photo and place in the new one underneath.
+    expect(find.byType(TripSpotPagination), findsNothing);
+    expect(find.byType(PostBlock), findsOneWidget);
+    final items = tester.widget<PostBlock>(find.byType(PostBlock)).items!;
+    expect(items, hasLength(2));
+    expect(items.first.bodyController.text, 'ส่วนแรก');
+    expect(items.last.imagePaths, ['assets/images/puntok_osaka.jpg']);
+    expect(items.last.place?.name, 'สนามหลวง');
+  });
+
+  testWidgets('backing out of เพิ่มเนื้อหา\'s photo flow adds nothing',
+      (tester) async {
+    _nextSpotChoice = null;
+    addTearDown(() => _nextSpotChoice = _emptyNextSpot);
+    await _pumpComposer(tester, adapter: _placesAdapter());
+    await _tapAddMenu(tester, 'เพิ่มหัวข้อ');
+    await tester.enterText(find.byType(TextField).first, 'ที่พัก');
+    await tester.enterText(_bodyField().first, 'ส่วนแรก');
+    await tester.pumpAndSettle();
+
+    await _tapAddMenu(tester, 'เพิ่มเนื้อหา');
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<PostBlock>(find.byType(PostBlock)).items,
+        hasLength(1));
   });
 
   testWidgets('the page lays out on a phone without overflow', (tester) async {

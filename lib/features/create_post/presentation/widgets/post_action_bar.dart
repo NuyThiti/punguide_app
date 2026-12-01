@@ -119,10 +119,10 @@ class PostActionBar extends StatelessWidget {
               child: FilledButton(
                 onPressed: canShare ? onShare : null,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.postShare,
+                  backgroundColor: AppColors.sheetConfirm,
                   foregroundColor: Colors.white,
                   disabledBackgroundColor: AppColors.postPurpleSoft,
-                  disabledForegroundColor: AppColors.postPurple,
+                  disabledForegroundColor: AppColors.sheetConfirm,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(26)),
@@ -141,8 +141,8 @@ class PostActionBar extends StatelessWidget {
 }
 
 /// "บันทึกฉบับร่าง?" — what leaving the composer asks once there is
-/// something to keep. Pops `true` for บันทึกร่าง; แก้ไขต่อ (or tapping
-/// outside) pops nothing and the traveller stays put.
+/// something to keep. Pops `true` for บันทึกร่าง, `false` for ยกเลิก (leave
+/// without saving); tapping outside pops nothing and the traveller stays.
 class SaveDraftDialog extends StatelessWidget {
   const SaveDraftDialog({super.key});
 
@@ -178,7 +178,7 @@ class SaveDraftDialog extends StatelessWidget {
               children: [
                 Expanded(
                   child: _DialogPill(
-                    label: 'แก้ไขต่อ',
+                    label: 'ยกเลิก',
                     background: AppColors.postPurpleWell,
                     foreground: AppColors.postPurple,
                     onTap: () => Navigator.of(context).pop(false),

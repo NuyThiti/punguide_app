@@ -670,7 +670,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
           if (mounted) block.titleFocus.requestFocus();
         });
       case AddSpotChoice.content:
-        _addItem(_currentBlockIndex);
+        await _addContentFromPhotos(_currentBlockIndex);
       case AddSpotChoice.nextSpot:
         await _addSpotFromPhotos();
     }
@@ -685,6 +685,77 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     final item = _BlockItemFields()..listen(_refresh);
     setState(() => block.items.add(item));
   }
+
+  /// "เพิ่มเนื้อหา": the same photo-first flow as "เพิ่มจุดถัดไป" — picker,
+  /// review (place required), then AI or by hand — but what it makes lands
+  /// as new content under this same section, below what is already there,
+  /// instead of as spots of its own. Backing out adds nothing.
+  Future<void> _addContentFromPhotos(int blockIndex) async {
+    if (blockIndex >= _blocks.length) return;
+    final block = _blocks[blockIndex];
+    if (block.items.length >= 20) {
+      _message('เพิ่มชุดข้อมูลได้สูงสุด 20 ชุดต่อหัวข้อ');
+      return;
+    }
+    final choice = await ref.read(punGuidePhotoFlowProvider)(context, ref);
+    if (choice == null || !mounted || !_blocks.contains(block)) return;
+
+    if (!choice.useAi) {
+      // A lone untouched item is filled rather than left blank above.
+      final reuse = block.items.length == 1 && _itemIsBlank(block.items.first);
+      if (!reuse) _addItem(_blocks.indexOf(block));
+      await _applyManualImport(choice.selection,
+          blockIndex: _blocks.indexOf(block),
+          itemIndex: block.items.length - 1);
+      return;
+    }
+
+    final before = {for (final b in _blocks) b.id};
+    setState(() => _aiOverlayArmed = true);
+    await _runPhotoImport(choice.selection);
+    if (!mounted) return;
+    setState(() {
+      _aiOverlayArmed = false;
+      final written =
+          _blocks.where((b) => !before.contains(b.id)).toList(growable: false);
+      if (!_blocks.contains(block)) {
+        // The section itself went (an empty composer is replaced by the
+        // draft) — what was written stays as spots of its own.
+        if (written.isNotEmpty)
+          _currentBlockIndex = _blocks.indexOf(written.first);
+        return;
+      }
+      if (block.items.length == 1 && _itemIsBlank(block.items.first)) {
+        block.items.removeLast().dispose(_refresh);
+      }
+      for (final source in written) {
+        if (block.items.length + source.items.length > 20) break;
+        block.items.addAll(source.items);
+        // Its title has no place inside another section; the details sheet's
+        // suggestions were for a spot that no longer exists.
+        _placeOptions.remove(source);
+        _blocks.remove(source);
+        source.items.clear();
+        source.title.removeListener(_refresh);
+        source.title.dispose();
+        source.titleFocus.dispose();
+      }
+      if (block.items.isEmpty)
+        block.items.add(_BlockItemFields()..listen(_refresh));
+      _currentBlockIndex = _blocks.indexOf(block);
+      _syncCover();
+    });
+    _saveLocal();
+  }
+
+  bool _itemIsBlank(_BlockItemFields item) =>
+      item.body.text.trim().isEmpty &&
+      item.imagePaths.isEmpty &&
+      item.place == null &&
+      (item.location == null ||
+          item.location!.status == ContentLocationStatus.none) &&
+      item.legacyMapId == null &&
+      item.details.isEmpty;
 
   void _removeItem(int blockIndex, int itemIndex) {
     final block = _blocks[blockIndex];
@@ -1534,8 +1605,9 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   /// place, just dropped straight into the one spot a brand-new post starts
   /// with instead of asking the assistant to write anything.
   Future<void> _applyManualImport(PhotoImportSelection selection,
-      {int blockIndex = 0}) async {
+      {int blockIndex = 0, int itemIndex = 0}) async {
     final target = _blocks[blockIndex];
+    final item = target.items[itemIndex];
     final photos = <TripPhoto>[];
     for (final file in selection.files) {
       if (!mounted) return;
@@ -1557,13 +1629,13 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       return;
     }
     _photoMetadata.addEntries(photos.map((p) => MapEntry(p.path, p)));
-    if (!_blocks.contains(target)) return;
+    if (!_blocks.contains(target) || !target.items.contains(item)) return;
     setState(() {
-      target.items.first.imagePaths.addAll(photos.map((p) => p.path));
+      item.imagePaths.addAll(photos.map((p) => p.path));
       // The spot takes the place picked on the review screen; the identity
       // card does not — it starts from the near-me offer and waits for ยืนยัน.
       if (selection.place != null) {
-        target.items.first.place = selection.place;
+        item.place = selection.place;
       }
       _syncCover();
     });
@@ -2382,7 +2454,8 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   }
 
   /// Back out of the composer. Nothing worth keeping just leaves; otherwise
-  /// "บันทึกฉบับร่าง?" — แก้ไขต่อ stays, บันทึกร่าง saves and leaves.
+  /// "บันทึกฉบับร่าง?" — ยกเลิก leaves without saving, บันทึกร่าง saves and
+  /// leaves, tapping outside stays.
   Future<void> _confirmLeave() async {
     if (_publishing) return;
     if (!_draft.isPublishable) {
@@ -2395,7 +2468,12 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       barrierColor: Colors.black.withValues(alpha: 0.5),
       builder: (_) => const SaveDraftDialog(),
     );
-    if (save == true && mounted) await _saveDraftAndClose();
+    if (!mounted || save == null) return;
+    if (save) {
+      await _saveDraftAndClose();
+    } else {
+      _close();
+    }
   }
 
   @override
@@ -2447,6 +2525,9 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
               Expanded(
                 child: ListView(
                   physics: const BouncingScrollPhysics(),
+                  // Scrolling the page also puts the keyboard away.
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
                   children: [
                     // Title and activities are one card: they all describe

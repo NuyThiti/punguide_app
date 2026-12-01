@@ -179,6 +179,8 @@ class _PhotoImportPageState extends ConsumerState<_PhotoImportPage> {
                 onBack: () => Navigator.pop(context), onAddPhotos: _addPhotos),
             Expanded(
               child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: EdgeInsets.fromLTRB(
                   18,
                   18,
@@ -388,6 +390,7 @@ class _TitleField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return TextField(
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       controller: controller,
       maxLength: 200,
       textInputAction: TextInputAction.done,
