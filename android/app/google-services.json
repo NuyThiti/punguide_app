@@ -1,48 +1,56 @@
 {
   "project_info": {
-    "project_number": "113430056181",
-    "project_id": "punguide-65ad8",
-    "storage_bucket": "punguide-65ad8.firebasestorage.app"
+    "project_number": "717073343631",
+    "project_id": "punguide-d2923",
+    "storage_bucket": "punguide-d2923.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:113430056181:android:0b5661d5d89e4b564249bc",
+        "mobilesdk_app_id": "1:717073343631:android:037031ae5dec55bafabcfa",
         "android_client_info": {
           "package_name": "tech.fullteam.punguide"
         }
       },
       "oauth_client": [
         {
-          "client_id": "113430056181-leqb59ki9ivln5sj6ndgmo5dtt4qcl0o.apps.googleusercontent.com",
+          "client_id": "717073343631-nuqo1l6t6knt5r9iimejfdo40fka8g8h.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "tech.fullteam.punguide",
-            "certificate_hash": "f950552db90259417b5ad412aa33dcbabe3c33e1"
+            "certificate_hash": "9b1e62ab0dbfc8d03cff58a44dea8f61a0c0b67e"
           }
         },
         {
-          "client_id": "113430056181-lss0bid8p3okrkdgieu4l3vh907di2oo.apps.googleusercontent.com",
+          "client_id": "717073343631-vbnq9r42hdcs6ffbkplhdvvsq05bsnbl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "tech.fullteam.punguide",
+            "certificate_hash": "48a1298071b906ff74f2897b82948b800bf64368"
+          }
+        },
+        {
+          "client_id": "717073343631-ltuhb591l402l60496fpjptafnrnrlfq.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyAdaGoABVpiK1mEPpfR0adAplxfvOdRXLs"
+          "current_key": "AIzaSyCSigR3tUAHHsS1XdZ7YIbI7SvvV50PXCc"
         }
       ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "113430056181-lss0bid8p3okrkdgieu4l3vh907di2oo.apps.googleusercontent.com",
+              "client_id": "717073343631-ltuhb591l402l60496fpjptafnrnrlfq.apps.googleusercontent.com",
               "client_type": 3
             },
             {
-              "client_id": "113430056181-qlvjh3bpie7q8q5ma0gk5t8c7prban33.apps.googleusercontent.com",
+              "client_id": "717073343631-v9i8dl5ief7q1dj755ormmd887gp6o8d.apps.googleusercontent.com",
               "client_type": 2,
               "ios_info": {
-                "bundle_id": "tech.fullteam.punguide"
+                "bundle_id": "com.fullteam.punguide.ios"
               }
             }
           ]

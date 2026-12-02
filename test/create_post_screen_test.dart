@@ -504,11 +504,11 @@ Future<void> _openDetails(WidgetTester tester, {int item = 0}) async {
 
 Future<void> _finishPublish(WidgetTester tester) async {
   // A new post lands on "PunGuide Done!" before the composer actually
-  // closes — "อยู่ต่อ" is what does the closing. An edit (`initialTrip`)
+  // closes — "ปิด" is what does the closing. An edit (`initialTrip`)
   // skips that screen and closes straight away.
   for (var i = 0;
       i < 100 &&
-          find.text('อยู่ต่อ').evaluate().isEmpty &&
+          find.text('PunGuide Done!').evaluate().isEmpty &&
           find.text('home').evaluate().isEmpty;
       i++) {
     await tester.pump(const Duration(milliseconds: 50));
@@ -516,8 +516,8 @@ Future<void> _finishPublish(WidgetTester tester) async {
         .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
   }
   await tester.pumpAndSettle();
-  if (find.text('อยู่ต่อ').evaluate().isNotEmpty) {
-    await tester.tap(find.text('อยู่ต่อ'));
+  if (find.text('PunGuide Done!').evaluate().isNotEmpty) {
+    await tester.tap(find.widgetWithText(FilledButton, 'ปิด'));
   }
   for (var i = 0; i < 100 && find.text('home').evaluate().isEmpty; i++) {
     await tester.pump(const Duration(milliseconds: 50));

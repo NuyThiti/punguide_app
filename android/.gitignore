@@ -13,3 +13,7 @@ key.properties
 # Release signing keystore
 *.jks
 *.keystore
+
+# app/debug-keystore.p12 is deliberately NOT ignored. It is a *debug* key: it
+# signs nothing that ships, and the whole team must share it so the one SHA-1
+# registered in Firebase works on every machine. Do not add *.p12 here.

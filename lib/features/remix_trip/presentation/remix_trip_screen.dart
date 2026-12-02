@@ -51,7 +51,7 @@ class _RemixTripScreenState extends ConsumerState<RemixTripScreen> {
         ..invalidate(apiTripProvider(widget.tripId));
       if (!mounted) return;
       setState(() => _creating = false);
-      // Pushed, not go'd: "อยู่ต่อ" on the done screen pops straight back to
+      // Pushed, not go'd: "ปิด" on the done screen pops straight back to
       // this trip, which `go` would discard.
       context.pushNamed(
         AppRoute.postDone.name,

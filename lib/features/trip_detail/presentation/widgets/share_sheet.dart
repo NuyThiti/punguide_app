@@ -8,50 +8,55 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../create_post/presentation/widgets/composer_sheet.dart';
 import '../share_trip.dart';
 
-/// The แชร์ sheet: one "แชร์ไปแอปอื่น" row of copy link, LINE, Instagram, X
-/// and อื่น ๆ. [url] is the server-made share link; [title] rides along where
-/// the target app takes text.
-///
-/// Every button closes the sheet first, so its snackbar lands on the screen
-/// rather than behind the sheet's barrier.
-Future<void> showShareSheet(
-  BuildContext context,
-  WidgetRef ref, {
-  required String url,
-  required String title,
-  Rect? anchor,
-}) {
-  final messenger = ScaffoldMessenger.of(context);
-  final name = title.trim();
-  // Title above the link: the URL still unfurls into a preview in LINE.
-  final message = name.isEmpty ? url : '$name\n$url';
+/// What every share button does with one link: copy it, hand it to LINE,
+/// Instagram or X, or to the platform sheet. Shared by the แชร์ sheet and the
+/// "PunGuide Done!" page. Failures land as a snackbar on [messenger].
+class ShareActions {
+  ShareActions({
+    required this.ref,
+    required this.messenger,
+    required this.url,
+    required String title,
+    this.anchor,
+  }) : name = title.trim();
 
-  void snack(String text) =>
+  final WidgetRef ref;
+  final ScaffoldMessengerState messenger;
+  final String url;
+  final String name;
+
+  /// Where the platform sheet's popover points on iPad.
+  final Rect? anchor;
+
+  /// Title above the link: the URL still unfurls into a preview in LINE.
+  String get message => name.isEmpty ? url : '$name\n$url';
+
+  void _snack(String text) =>
       messenger.showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> copy() async {
     await Clipboard.setData(ClipboardData(text: url));
-    snack('คัดลอกลิงก์แล้ว');
+    _snack('คัดลอกลิงก์แล้ว');
   }
 
-  Future<void> open(Uri uri, String app) async {
+  Future<void> _open(Uri uri, String app) async {
     bool opened;
     try {
       opened = await ref.read(externalUrlLauncherProvider)(uri);
     } catch (_) {
       opened = false;
     }
-    if (!opened) snack('เปิด $app ไม่สำเร็จ');
+    if (!opened) _snack('เปิด $app ไม่สำเร็จ');
   }
 
-  Future<void> line() => open(
+  Future<void> line() => _open(
         Uri.parse('https://line.me/R/share')
             .replace(queryParameters: {'text': message}),
         'LINE',
       );
 
-  // Instagram has no share-a-link URL: the link goes on the clipboard and the
-  // app opens, ready to paste into a story or a DM.
+  /// Instagram has no share-a-link URL: the link goes on the clipboard and
+  /// the app opens, ready to paste into a story or a DM.
   Future<void> instagram() async {
     await Clipboard.setData(ClipboardData(text: url));
     bool opened;
@@ -62,12 +67,12 @@ Future<void> showShareSheet(
     } catch (_) {
       opened = false;
     }
-    snack(opened
+    _snack(opened
         ? 'คัดลอกลิงก์แล้ว วางใน Instagram ได้เลย'
         : 'คัดลอกลิงก์แล้ว แต่เปิด Instagram ไม่สำเร็จ');
   }
 
-  Future<void> x() => open(
+  Future<void> x() => _open(
         Uri.parse('https://x.com/intent/post').replace(queryParameters: {
           if (name.isNotEmpty) 'text': name,
           'url': url,
@@ -87,9 +92,31 @@ Future<void> showShareSheet(
         ),
       );
     } catch (_) {
-      snack('เปิดหน้าแชร์ไม่สำเร็จ');
+      _snack('เปิดหน้าแชร์ไม่สำเร็จ');
     }
   }
+}
+
+/// The แชร์ sheet: one "แชร์ไปแอปอื่น" row of copy link, LINE, Instagram, X
+/// and อื่น ๆ. [url] is the server-made share link; [title] rides along where
+/// the target app takes text.
+///
+/// Every button closes the sheet first, so its snackbar lands on the screen
+/// rather than behind the sheet's barrier.
+Future<void> showShareSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required String url,
+  required String title,
+  Rect? anchor,
+}) {
+  final actions = ShareActions(
+    ref: ref,
+    messenger: ScaffoldMessenger.of(context),
+    url: url,
+    title: title,
+    anchor: anchor,
+  );
 
   return showModalBottomSheet<void>(
     context: context,
@@ -105,11 +132,11 @@ Future<void> showShareSheet(
         title: 'แชร์',
         onClose: () => Navigator.of(sheetContext).pop(),
         child: ShareTargetsRow(
-          onCopy: then(copy),
-          onLine: then(line),
-          onInstagram: then(instagram),
-          onX: then(x),
-          onMore: then(more),
+          onCopy: then(actions.copy),
+          onLine: then(actions.line),
+          onInstagram: then(actions.instagram),
+          onX: then(actions.x),
+          onMore: then(actions.more),
         ),
       );
     },

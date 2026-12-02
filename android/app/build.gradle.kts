@@ -43,6 +43,21 @@ android {
     }
 
     signingConfigs {
+        // A debug key that belongs to this project rather than the shared
+        // ~/.android/debug.keystore. Google reserves a (package name, SHA-1)
+        // pair per OAuth client, and the machine-wide debug key was already
+        // claimed for tech.fullteam.punguide by an older Firebase project —
+        // which silently drops the fingerprint from google-services.json and
+        // breaks Google sign-in with ApiException: 10. A key only this project
+        // uses cannot collide. Checked into git on purpose: it signs nothing
+        // that ships, and every developer needs the same one.
+        getByName("debug") {
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeFile = file("debug-keystore.p12")
+            storePassword = "android"
+        }
+
         if (hasReleaseKey) {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")

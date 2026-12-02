@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/api/api_providers.dart';
 import '../../../../core/api/pluno_api.dart';
 import '../../domain/auth_session.dart';
+import '../../domain/apple_authenticator.dart';
 import '../../domain/google_authenticator.dart';
 
 /// The current session, or `null` when nobody is signed in.
@@ -44,6 +45,14 @@ final isSignedInProvider =
 /// screen needs no change.
 final googleAuthenticatorProvider = Provider<GoogleAuthenticator>(
   (ref) => const UnconfiguredGoogleAuthenticator(),
+);
+
+/// How the app obtains a Firebase ID token for Sign in with Apple.
+///
+/// Ships unconfigured, like [googleAuthenticatorProvider]; `main` swaps in the
+/// Firebase-backed implementation once Firebase has started.
+final appleAuthenticatorProvider = Provider<AppleAuthenticator>(
+  (ref) => const UnconfiguredAppleAuthenticator(),
 );
 
 /// Owns the session for the whole app.

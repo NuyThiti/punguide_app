@@ -1958,7 +1958,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         _close();
         return;
       }
-      // "อยู่ต่อ" on the done screen pops straight back here, which is
+      // "ปิด" on the done screen pops straight back here, which is
       // exactly when the composer itself should close.
       await context.pushNamed(
         AppRoute.postDone.name,

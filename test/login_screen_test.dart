@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pluno/core/router/app_router.dart';
 import 'package:pluno/features/auth/domain/auth_session.dart';
+import 'package:pluno/features/auth/domain/apple_authenticator.dart';
 import 'package:pluno/features/auth/domain/google_authenticator.dart';
 import 'package:pluno/features/auth/presentation/login_screen.dart';
 import 'package:pluno/features/auth/presentation/providers/auth_providers.dart';
@@ -35,11 +36,13 @@ ProviderContainer _container(
   WidgetTester tester, {
   AuthSession? session,
   GoogleAuthenticator? google,
+  AppleAuthenticator? apple,
 }) {
   final container = ProviderContainer(
     overrides: [
       authSessionProvider.overrideWith((ref) => AuthController(session)),
       if (google != null) googleAuthenticatorProvider.overrideWithValue(google),
+      if (apple != null) appleAuthenticatorProvider.overrideWithValue(apple),
     ],
   );
   addTearDown(container.dispose);
@@ -65,6 +68,24 @@ class _FakeGoogle implements GoogleAuthenticator {
   Future<void> signOut() async => signOutCount++;
 }
 
+/// Stands in for Sign in with Apple, which needs a real device to run.
+class _FakeApple implements AppleAuthenticator {
+  _FakeApple({this.token, this.error});
+
+  final String? token;
+  final Object? error;
+
+  @override
+  Future<String?> signIn() async {
+    final failure = error;
+    if (failure != null) throw failure;
+    return token;
+  }
+
+  @override
+  Future<void> signOut() async {}
+}
+
 void _phone(WidgetTester tester, {Size size = const Size(393, 852)}) {
   tester.view.physicalSize = size * 3;
   tester.view.devicePixelRatio = 3;
@@ -87,8 +108,60 @@ void main() {
     expect(find.text('บัญชีผู้ใช้'), findsNothing);
   });
 
-  testWidgets('Apple sign-in says it is not available yet', (tester) async {
+  testWidgets('the Apple button exchanges an ID token for a session',
+      (tester) async {
     _phone(tester);
+    final container = _container(
+      tester,
+      apple: _FakeApple(token: 'firebase-id-token'),
+    );
+    await tester.pumpWidget(_harness(container));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('เข้าสู่ระบบด้วย Apple'));
+    await tester.pumpAndSettle();
+
+    expect(container.read(authSessionProvider), isNotNull);
+    expect(find.text('home-stub'), findsOneWidget);
+  });
+
+  testWidgets('dismissing the Apple sheet changes nothing', (tester) async {
+    _phone(tester);
+    // A null token is a cancel, not a failure.
+    final container = _container(tester, apple: _FakeApple());
+    await tester.pumpWidget(_harness(container));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('เข้าสู่ระบบด้วย Apple'));
+    await tester.pumpAndSettle();
+
+    expect(container.read(authSessionProvider), isNull);
+    expect(find.text('home-stub'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('an unconfigured Apple flow explains itself', (tester) async {
+    _phone(tester);
+    final container = _container(
+      tester,
+      apple: _FakeApple(
+        error: const AppleSignInUnavailable('ยังตั้งค่า Apple ไม่เสร็จ'),
+      ),
+    );
+    await tester.pumpWidget(_harness(container));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('เข้าสู่ระบบด้วย Apple'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ยังตั้งค่า Apple ไม่เสร็จ'), findsOneWidget);
+    expect(container.read(authSessionProvider), isNull);
+  });
+
+  testWidgets('the shipped build reports Apple sign-in as unavailable',
+      (tester) async {
+    _phone(tester);
+    // No override: whatever the app actually ships with answers here.
     final container = _container(tester);
     await tester.pumpWidget(_harness(container));
     await tester.pumpAndSettle();
@@ -96,11 +169,9 @@ void main() {
     await tester.tap(find.text('เข้าสู่ระบบด้วย Apple'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('เข้าสู่ระบบด้วย Apple ยังไม่เปิดให้ใช้งาน'),
-      findsOneWidget,
-    );
+    expect(find.byType(SnackBar), findsOneWidget);
     expect(container.read(authSessionProvider), isNull);
+    expect(find.text('home-stub'), findsNothing);
   });
 
   testWidgets('สมัครสมาชิก runs the same Google flow', (tester) async {

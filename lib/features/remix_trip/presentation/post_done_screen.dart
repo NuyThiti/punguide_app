@@ -1,9 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../../../core/api/api_providers.dart';
+import '../../../core/api/pluno_api.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../trip_detail/presentation/share_trip.dart';
+import '../../trip_detail/presentation/trip_pdf.dart';
+import '../../trip_detail/presentation/widgets/share_sheet.dart';
+import '../../trips/presentation/providers/trip_providers.dart';
 
 /// Why this page is showing — each reads the same layout with its own
 /// subtitle.
@@ -22,7 +30,7 @@ enum PostDoneReason {
 /// "PunGuide Done!" — the page a post or a remix lands on right after it
 /// succeeds, before handing the traveller off to what it just created.
 /// Figma 2616-46598.
-class PostDoneScreen extends StatelessWidget {
+class PostDoneScreen extends ConsumerStatefulWidget {
   const PostDoneScreen({
     super.key,
     required this.tripId,
@@ -36,7 +44,111 @@ class PostDoneScreen extends StatelessWidget {
   final PostDoneReason reason;
 
   @override
+  ConsumerState<PostDoneScreen> createState() => _PostDoneScreenState();
+}
+
+/// The share row's four targets.
+enum _ShareTarget { copy, line, pdf, more }
+
+class _PostDoneScreenState extends ConsumerState<PostDoneScreen> {
+  /// The trip's share link, minted once (`POST /trips/:id/share` is
+  /// idempotent anyway) and reused by every button. Cleared on failure so
+  /// the next tap tries again.
+  Future<String>? _link;
+
+  /// The button whose work is still running — it shows a spinner, and every
+  /// button ignores taps until it is done.
+  _ShareTarget? _busy;
+
+  Future<String> _shareLink() => _link ??= () async {
+        final api = await ref.read(plunoApiProvider.future);
+        return (await api.share.create(widget.tripId)).shareUrl;
+      }();
+
+  Rect? _anchor(BuildContext origin) {
+    final box = origin.findRenderObject() as RenderBox?;
+    return box != null && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+  }
+
+  Future<void> _share(_ShareTarget target, BuildContext origin) async {
+    if (_busy != null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final anchor = _anchor(origin);
+    setState(() => _busy = target);
+    try {
+      final String url;
+      try {
+        url = await _shareLink();
+      } catch (error) {
+        _link = null;
+        messenger.showSnackBar(SnackBar(
+          content: Text(error is ApiException && error.statusCode == 401
+              ? 'เข้าสู่ระบบก่อน จึงจะแชร์ได้'
+              : 'สร้างลิงก์แชร์ไม่สำเร็จ ลองอีกครั้ง'),
+        ));
+        return;
+      }
+      // The title rides along above the link, but a trip that will not load
+      // still shares — the link alone is enough.
+      ApiTrip? trip;
+      try {
+        trip = await ref.read(apiTripProvider(widget.tripId).future);
+      } catch (_) {}
+      if (!mounted) return;
+      final actions = ShareActions(
+        ref: ref,
+        messenger: messenger,
+        url: url,
+        title: trip?.title ?? '',
+        anchor: anchor,
+      );
+      switch (target) {
+        case _ShareTarget.copy:
+          await actions.copy();
+        case _ShareTarget.line:
+          await actions.line();
+        case _ShareTarget.more:
+          await actions.more();
+        case _ShareTarget.pdf:
+          await _sharePdf(trip, url, messenger, anchor);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  /// Builds the trip into a PDF and hands the file to the platform sheet —
+  /// save to Files, print, or send it on.
+  Future<void> _sharePdf(
+    ApiTrip? trip,
+    String url,
+    ScaffoldMessengerState messenger,
+    Rect? anchor,
+  ) async {
+    void failed() => messenger.showSnackBar(
+        const SnackBar(content: Text('สร้าง PDF ไม่สำเร็จ ลองอีกครั้ง')));
+    if (trip == null) return failed();
+    try {
+      final bytes = await ref.read(tripPdfBuilderProvider)(trip, url);
+      final name = tripPdfFileName(trip.title);
+      await ref.read(shareSheetProvider)(
+        ShareParams(
+          files: [XFile.fromData(bytes, mimeType: 'application/pdf', name: name)],
+          fileNameOverrides: [name],
+          subject: trip.title,
+          sharePositionOrigin: anchor,
+        ),
+      );
+    } catch (_) {
+      failed();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final reason = widget.reason;
     return Scaffold(
       backgroundColor: AppColors.screen,
       body: SafeArea(
@@ -61,7 +173,7 @@ class PostDoneScreen extends StatelessWidget {
                 style: const TextStyle(fontSize: 14, color: AppColors.muted),
               ),
               const Spacer(flex: 4),
-              const _ShareRow(),
+              _ShareRow(busy: _busy, onShare: _share),
               const Spacer(flex: 3),
               Row(
                 children: [
@@ -78,7 +190,7 @@ class PostDoneScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(26)),
                         ),
                         child: const Text(
-                          'อยู่ต่อ',
+                          'ปิด',
                           style: TextStyle(
                               fontSize: 15, fontWeight: FontWeight.w700),
                         ),
@@ -92,7 +204,7 @@ class PostDoneScreen extends StatelessWidget {
                       child: FilledButton(
                         onPressed: () => context.goNamed(
                           AppRoute.tripDetail.name,
-                          params: {'tripId': tripId},
+                          params: {'tripId': widget.tripId},
                         ),
                         style: FilledButton.styleFrom(
                           backgroundColor: AppColors.postShare,
@@ -135,14 +247,34 @@ class _DoneHero extends StatelessWidget {
 
 /// คัดลอกลิงก์ / LINE / PDF / อื่น ๆ — one row, four equal slots.
 class _ShareRow extends StatelessWidget {
-  const _ShareRow();
+  const _ShareRow({required this.busy, required this.onShare});
+
+  final _ShareTarget? busy;
+  final void Function(_ShareTarget target, BuildContext origin) onShare;
 
   @override
   Widget build(BuildContext context) {
+    _ShareAction action(
+      _ShareTarget target, {
+      required String label,
+      Color? background,
+      Color spinner = AppColors.foreground,
+      required Widget icon,
+    }) =>
+        _ShareAction(
+          label: label,
+          background: background,
+          busy: busy == target,
+          spinner: spinner,
+          icon: icon,
+          onTap: (origin) => onShare(target, origin),
+        );
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        _ShareAction(
+        action(
+          _ShareTarget.copy,
           label: 'คัดลอกลิงก์',
           background: AppColors.postDraftBg,
           icon: SvgPicture.asset(
@@ -150,9 +282,9 @@ class _ShareRow extends StatelessWidget {
             width: 19,
             height: 22,
           ),
-          onTap: () => _todo(context, 'คัดลอกลิงก์ยังไม่เปิดใช้งาน'),
         ),
-        _ShareAction(
+        action(
+          _ShareTarget.line,
           label: 'LINE',
           // The mark already carries its own green circle — no background
           // of our own behind it.
@@ -161,31 +293,25 @@ class _ShareRow extends StatelessWidget {
             width: 56,
             height: 56,
           ),
-          onTap: () => _todo(context, 'แชร์ผ่าน LINE ยังไม่เปิดใช้งาน'),
         ),
-        _ShareAction(
+        action(
+          _ShareTarget.pdf,
           label: 'PDF',
           background: const Color(0xFFE2402F),
+          spinner: Colors.white,
           // Stand-in until the real PDF mark is dropped in — see the share
           // icons tracked for this screen.
           icon: const Icon(Icons.picture_as_pdf, size: 20, color: Colors.white),
-          onTap: () => _todo(context, 'ส่งออก PDF ยังไม่เปิดใช้งาน'),
         ),
-        _ShareAction(
+        action(
+          _ShareTarget.more,
           label: 'อื่น ๆ',
           background: AppColors.postDraftBg,
           icon: const Icon(Icons.more_horiz,
               size: 22, color: AppColors.foreground),
-          onTap: () => _todo(context, 'ช่องทางอื่นยังไม่เปิดใช้งาน'),
         ),
       ],
     );
-  }
-
-  static void _todo(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
@@ -193,6 +319,8 @@ class _ShareAction extends StatelessWidget {
   const _ShareAction({
     required this.label,
     this.background,
+    required this.busy,
+    required this.spinner,
     required this.icon,
     required this.onTap,
   });
@@ -202,8 +330,12 @@ class _ShareAction extends StatelessWidget {
   /// Null when [icon] is already a full badge of its own (the LINE mark
   /// carries its own circle) — a second circle behind it would double up.
   final Color? background;
+  final bool busy;
+  final Color spinner;
   final Widget icon;
-  final VoidCallback onTap;
+
+  /// Gets the tapped circle's context, so the iPad share popover points at it.
+  final void Function(BuildContext origin) onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -213,13 +345,24 @@ class _ShareAction extends StatelessWidget {
         Material(
           color: background ?? Colors.transparent,
           shape: const CircleBorder(),
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            child: SizedBox(
-              width: 56,
-              height: 56,
-              child: Center(child: icon),
+          child: Builder(
+            builder: (origin) => InkWell(
+              onTap: () => onTap(origin),
+              customBorder: const CircleBorder(),
+              child: SizedBox(
+                width: 56,
+                height: 56,
+                child: Center(
+                  child: busy
+                      ? SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2.4, color: spinner),
+                        )
+                      : icon,
+                ),
+              ),
             ),
           ),
         ),

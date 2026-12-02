@@ -154,9 +154,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: DestinationCard.gap,
+                      ),
                       itemCount: destinations.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(width: DestinationCard.gap),
                       itemBuilder: (context, index) => DestinationCard(
                         destination: destinations[index],
                         onTap: () => _openSearch(destinations[index].name),

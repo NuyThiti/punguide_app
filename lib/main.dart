@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'core/network/fresh_install.dart';
+import 'features/auth/data/firebase_apple_authenticator.dart';
 import 'features/auth/data/firebase_google_authenticator.dart';
 import 'features/auth/presentation/providers/auth_providers.dart';
 import 'features/location_access/data/geolocator_location_service.dart';
@@ -42,9 +43,12 @@ Future<void> main() async {
         // Without Firebase the provider keeps its unconfigured default, which
         // tells the traveller Google sign-in is unavailable instead of
         // throwing at them.
-        if (firebaseReady)
+        if (firebaseReady) ...[
           googleAuthenticatorProvider
               .overrideWithValue(FirebaseGoogleAuthenticator()),
+          appleAuthenticatorProvider
+              .overrideWithValue(FirebaseAppleAuthenticator()),
+        ],
       ],
       child: const PlunoApp(),
     ),

@@ -8,6 +8,7 @@ import '../../../core/api/pluno_api.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_frame.dart';
+import '../domain/apple_authenticator.dart';
 import '../domain/google_authenticator.dart';
 import 'providers/auth_providers.dart';
 
@@ -99,12 +100,55 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  /// Apple sign-in has no endpoint yet: the API exchanges a Firebase token at
-  /// `POST /auth/firebase`, and only Google is enabled on that project.
-  void _appleNotReady() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('เข้าสู่ระบบด้วย Apple ยังไม่เปิดให้ใช้งาน')),
-    );
+  /// The Apple path. Same shape as [_signInWithGoogle]: Apple authorizes,
+  /// Firebase mints an ID token, the backend swaps it for a session.
+  Future<void> _signInWithApple() async {
+    if (_isSubmitting) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _isSubmitting = true);
+
+    final router = GoRouter.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final controller = ref.read(authSessionProvider.notifier);
+
+    try {
+      final idToken = await ref.read(appleAuthenticatorProvider).signIn();
+      // Dismissing Apple's sheet is a cancel — leave the screen untouched.
+      if (idToken == null) {
+        if (mounted) setState(() => _isSubmitting = false);
+        return;
+      }
+      await controller.signInWithFirebase(idToken);
+    } on AppleSignInUnavailable catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      messenger.showSnackBar(SnackBar(content: Text(failure.message)));
+      return;
+    } on ApiException catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      messenger.showSnackBar(
+        SnackBar(content: Text(_appleErrorMessage(failure))),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    messenger.showSnackBar(const SnackBar(content: Text('เข้าสู่ระบบแล้ว')));
+    _continue(router);
+  }
+
+  /// A rejected Apple token and an unconfigured server both land here, and
+  /// neither is the traveller's fault.
+  String _appleErrorMessage(ApiException failure) {
+    if (failure.isUnauthorized) {
+      return 'Apple ปฏิเสธการเข้าสู่ระบบ กรุณาลองใหม่อีกครั้ง';
+    }
+    if (failure.isNotConfigured) {
+      return 'เซิร์ฟเวอร์ยังไม่ได้เปิดใช้งาน Sign in with Apple';
+    }
+    return failure.message;
   }
 
   @override
@@ -170,7 +214,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             width: 19,
                             height: 22,
                           ),
-                          onPressed: _isSubmitting ? null : _appleNotReady,
+                          onPressed: _isSubmitting ? null : _signInWithApple,
                         ),
                       ],
                     ),

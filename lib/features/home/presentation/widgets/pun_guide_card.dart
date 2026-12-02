@@ -433,7 +433,7 @@ class _TypePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(5, 2, 6, 2),
+      padding: const EdgeInsets.fromLTRB(5.75, 2.3, 6.9, 2.3),
       decoration: BoxDecoration(
         color: accent,
         borderRadius: BorderRadius.circular(99),
@@ -445,11 +445,11 @@ class _TypePill extends StatelessWidget {
             guide
                 ? 'assets/icons/trip_guide.svg'
                 : 'assets/icons/trip_plan.svg',
-            width: 9,
-            height: 9,
+            width: 10.35,
+            height: 10.35,
             colorFilter: ColorFilter.mode(onAccent, BlendMode.srcIn),
           ),
-          const SizedBox(width: 3),
+          const SizedBox(width: 3.45),
           Flexible(
             child: Text(
               guide ? 'คู่มือ' : 'แผนทริป',
@@ -457,10 +457,10 @@ class _TypePill extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: onAccent,
-                // The one metric not halved: 6pt would not be readable at
-                // arm's length. Height and width still come out at about
-                // half, which is what makes the pill read as half the size.
-                fontSize: 9,
+                // Every metric on this pill is the halved set grown back by
+                // 15%: the label was legible but the pill had shrunk past
+                // what the cover's top-left corner can carry.
+                fontSize: 10.35,
                 fontWeight: FontWeight.w700,
                 height: 1.1,
               ),
