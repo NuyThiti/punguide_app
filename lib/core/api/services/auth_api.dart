@@ -46,11 +46,27 @@ class AuthApi {
     return _adopt(AuthResult.fromJson(Json.asMap(body)));
   }
 
+  /// Opens a throwaway Guest session. No body, no Authorization header.
+  ///
+  /// **Mints a brand-new account on every call**, so never call it to restore
+  /// a session at launch — a surviving refresh cookie goes through
+  /// `/auth/refresh` like any other. Rate limited to five a minute, same
+  /// bucket as [login].
+  Future<AuthResult> guest() async {
+    final body = await _client.post<Map<String, dynamic>>('/auth/guest');
+    return _adopt(AuthResult.fromJson(Json.asMap(body)));
+  }
+
   /// Signs in with a Firebase ID token — the Google path. Creates the account
   /// on first use, taking name, email and avatar from the Google profile.
   ///
   /// The Firebase token goes in the `Authorization` header, not the body, and
   /// replaces our own token for this one call.
+  ///
+  /// Called while a Guest refresh cookie is still in the jar, this **upgrades
+  /// that Guest account in place** — same id, drafts intact, `isGuest` false —
+  /// unless the Google/Apple account already exists, in which case it signs
+  /// into that one and the Guest work is left behind. So never log out first.
   Future<AuthResult> loginWithFirebase(String firebaseIdToken) async {
     final body = await _client.post<Map<String, dynamic>>(
       '/auth/firebase',

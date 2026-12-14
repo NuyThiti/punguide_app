@@ -715,6 +715,56 @@ class SpotInfoRow extends StatelessWidget {
 /// A phone opens the dialler and the website opens in the browser. A link
 /// that cannot open stays where it is rather than failing loudly — there is
 /// nothing the reader could do about it.
+/// Google Maps opened at a **place**, not a bare pin.
+///
+/// Coordinates alone make Google draw an unnamed dropped pin ("13°44'47"N …")
+/// with no listing, hours or reviews — so they are the last resort, used only
+/// when there is no name at all. In order:
+/// 1. [googleMapsUri], Google's own link for the place, when it gave one;
+/// 2. a search for the name, pinned to [googlePlaceId] when known so the exact
+///    listing opens;
+/// 3. a search for the name with [address] (or else [area], the trip's
+///    destination) beside it, which Google resolves to the place;
+/// 4. the coordinates, then the bare name.
+Uri placeMapsUri({
+  required String name,
+  String? address,
+  String? area,
+  double? latitude,
+  double? longitude,
+  String? googlePlaceId,
+  String? googleMapsUri,
+}) {
+  final direct = googleMapsUri?.trim();
+  if (direct != null && direct.isNotEmpty) {
+    final parsed = Uri.tryParse(direct);
+    if (parsed != null && parsed.hasScheme) return parsed;
+  }
+  String? clean(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  final title = clean(name);
+  final placeId = clean(googlePlaceId);
+  final where = clean(address) ?? clean(area);
+  final String query;
+  if (title != null && placeId != null) {
+    query = title;
+  } else if (title != null) {
+    query = where == null || where.contains(title) ? title : '$title $where';
+  } else if (latitude != null && longitude != null) {
+    query = '$latitude,$longitude';
+  } else {
+    query = where ?? '';
+  }
+  return Uri.https('www.google.com', '/maps/search/', <String, String>{
+    'api': '1',
+    'query': query,
+    if (placeId != null) 'query_place_id': placeId,
+  });
+}
+
 /// The spot's location as a link: a pin and its address in purple, underlined,
 /// opening Google Maps at the place.
 ///
@@ -742,21 +792,15 @@ class SpotMapLink extends StatelessWidget {
   final String? googlePlaceId;
   final String? googleMapsUri;
 
-  /// Where the tap goes.
-  Uri get uri {
-    final direct = googleMapsUri?.trim();
-    if (direct != null && direct.isNotEmpty) {
-      final parsed = Uri.tryParse(direct);
-      if (parsed != null && parsed.hasScheme) return parsed;
-    }
-    final placeId = googlePlaceId?.trim();
-    return Uri.https('www.google.com', '/maps/search/', <String, String>{
-      'api': '1',
-      'query':
-          latitude != null && longitude != null ? '$latitude,$longitude' : name,
-      if (placeId != null && placeId.isNotEmpty) 'query_place_id': placeId,
-    });
-  }
+  /// Where the tap goes — see [placeMapsUri].
+  Uri get uri => placeMapsUri(
+        name: name,
+        address: address,
+        latitude: latitude,
+        longitude: longitude,
+        googlePlaceId: googlePlaceId,
+        googleMapsUri: googleMapsUri,
+      );
 
   Future<void> _open(BuildContext context) async {
     try {

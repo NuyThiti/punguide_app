@@ -1236,30 +1236,64 @@ void main() {
 
     expect(find.text('160/1-3 ถนนดินสอ เขตพระนคร'), findsOneWidget);
     final uri = tester.widget<SpotMapLink>(find.byType(SpotMapLink)).uri;
-    expect(uri.queryParameters['query'], '13.754154,100.501137');
+    // The listing by name and Google's id, not a pin at the coordinates.
+    expect(uri.queryParameters['query'], 'มนต์นมสด');
     expect(uri.queryParameters['query_place_id'], googleId);
   });
 
-  test('the map link prefers Google, then coordinates, then the name', () {
-    expect(
-      const SpotMapLink(
+  group('placeMapsUri opens the place, not a bare pin', () {
+    test("Google's own link wins", () {
+      expect(
+        placeMapsUri(
+          name: 'On Lok Yun',
+          latitude: 13.75,
+          longitude: 100.5,
+          googleMapsUri: 'https://maps.google.com/?cid=123',
+        ).toString(),
+        'https://maps.google.com/?cid=123',
+      );
+    });
+
+    test("then the name, pinned to Google's id", () {
+      final uri = placeMapsUri(
         name: 'On Lok Yun',
         latitude: 13.75,
         longitude: 100.5,
-        googleMapsUri: 'https://maps.google.com/?cid=123',
-      ).uri.toString(),
-      'https://maps.google.com/?cid=123',
-    );
-    expect(
-      const SpotMapLink(name: 'On Lok Yun', latitude: 13.75, longitude: 100.5)
-          .uri
-          .queryParameters['query'],
-      '13.75,100.5',
-    );
-    expect(
-      const SpotMapLink(name: 'On Lok Yun').uri.queryParameters['query'],
-      'On Lok Yun',
-    );
+        googlePlaceId: 'ChIJabc',
+      );
+      expect(uri.queryParameters['query'], 'On Lok Yun');
+      expect(uri.queryParameters['query_place_id'], 'ChIJabc');
+    });
+
+    test('then the name beside where it is — never the coordinates', () {
+      final uri = placeMapsUri(
+        name: 'On Lok Yun',
+        area: 'กรุงเทพมหานคร',
+        latitude: 13.75,
+        longitude: 100.5,
+      );
+      expect(uri.queryParameters['query'], 'On Lok Yun กรุงเทพมหานคร');
+      expect(uri.queryParameters['query'], isNot(contains('13.75')));
+    });
+
+    test('an address beats the area', () {
+      expect(
+        placeMapsUri(
+          name: 'On Lok Yun',
+          address: 'ถนนพระสุเมรุ',
+          area: 'กรุงเทพมหานคร',
+        ).queryParameters['query'],
+        'On Lok Yun ถนนพระสุเมรุ',
+      );
+    });
+
+    test('coordinates only when there is no name at all', () {
+      expect(
+        placeMapsUri(name: '  ', latitude: 13.75, longitude: 100.5)
+            .queryParameters['query'],
+        '13.75,100.5',
+      );
+    });
   });
 
   testWidgets("the writer's hours borrow Google's days when they agree",

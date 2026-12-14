@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:pluno/core/config/feature_flags.dart';
 import 'package:pluno/core/api/api_providers.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/router/app_router.dart';
@@ -120,7 +121,7 @@ void main() {
     expect(find.text('Create'), findsOneWidget);
     expect(find.text('PunGuide'), findsOneWidget);
     expect(find.text('สร้างแพลนเอง'), findsOneWidget);
-    expect(find.text('Puntok'), findsOneWidget);
+    expect(find.text('Puntok'), kPuntokEnabled ? findsOneWidget : findsNothing);
     expect(find.text('ตกลง'), findsOneWidget);
   });
 
@@ -208,7 +209,7 @@ void main() {
 
     expect(find.byType(CreatePuntokScreen), findsOneWidget);
     expect(find.byType(HomeScreen), findsNothing);
-  });
+  }, skip: !kPuntokEnabled);
 
   testWidgets(
       'PunGuide opens our own picker, then the review screen, before the composer',
@@ -433,7 +434,10 @@ Future<void> _pumpHome(WidgetTester tester,
 
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [...homeOverrides([feedTrip(id: 'lpq')]), ...extraOverrides],
+      overrides: [
+        ...homeOverrides([feedTrip(id: 'lpq')]),
+        ...extraOverrides
+      ],
       child: MaterialApp.router(
         routerConfig: GoRouter(
           routes: [

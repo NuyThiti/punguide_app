@@ -43,6 +43,12 @@ const addPlaceButtonKey = Key('add-place-button');
 /// "ลองใหม่" on a leg the server could not route.
 const retryLegButtonKey = Key('retry-leg-button');
 
+/// "ให้ระบบแนะนำ" on a leg whose traveller-picked mode found no route.
+const recommendLegButtonKey = Key('recommend-leg-button');
+
+/// "แนะนำการเดินทางใหม่" in the ⋮ menu.
+const recommendAllLegsButtonKey = Key('recommend-all-legs-button');
+
 /// A leg the server could not route.
 const _legFailed = Color(0xFFD9534F);
 
@@ -353,6 +359,7 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
           // ),
         ],
         child: _ScheduleList(
+          notice: _timeOrderNotice(plan),
           days: plan.days,
           selectedIndex: _dayIndex(plan),
           onSelectDay: (i) => setState(() => _selectedDay = i),
@@ -366,6 +373,8 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
             onDragAt: _onDragAt,
             onRetryLegs: _retryLegs,
             retryingLegs: _retryingLegs,
+            onRecommendLeg: _recommendLeg,
+            recommendingLegId: _recommendingLegId,
           ),
         ),
       ),
@@ -393,6 +402,10 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
       to: LegEnd(position: index + 1, name: to.title),
       arriving: to,
       emptyLegs: _blankLegs(day),
+      segment: day.segmentInto(to),
+      // A new mode is saved the moment it is picked, so the plan behind the
+      // sheet catches up while it is still open.
+      onSegmentChanged: (_) => ref.invalidate(apiTripProvider(widget.tripId)),
     );
     if (!saved || !mounted) return;
     ref.invalidate(apiTripProvider(widget.tripId));
@@ -531,6 +544,21 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
               ),
             ],
             ListTile(
+              key: recommendAllLegsButtonKey,
+              enabled: !_recommendingAll,
+              leading: const Icon(Icons.auto_awesome, color: primaryColor),
+              title: const Text(
+                'แนะนำการเดินทางใหม่',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle:
+                  const Text('เลือกเดิน / ขนส่งสาธารณะ / ขับรถ ให้ทุกช่วง'),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _recommendAllLegs();
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.shuffle, color: primaryColor),
               title: const Text(
                 'Remix Trip',
@@ -656,6 +684,18 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
     setState(() {
       _localOrder.remove(fromDay.id);
       _localOrder.remove(toDay.id);
+      _noteTimeOrder(
+        dayId: toId,
+        stops: [
+          ...toDay.stops.where((stop) => stop.id != drag.stop.id),
+        ]..insert(insertAt.clamp(0, toDay.stops.length), drag.stop),
+        movedId: drag.stop.id,
+        undo: (api) => api.itinerary.assignItem(
+          drag.stop.id,
+          tripDayId: fromDay.id,
+          orderIndex: drag.fromIndex,
+        ),
+      );
     });
     ref.invalidate(apiTripProvider(widget.tripId));
     ref.invalidate(planBudgetProvider(widget.tripId));
@@ -672,7 +712,8 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
     if (day.id.isEmpty || target == oldIndex) return;
     if (oldIndex < 0 || oldIndex >= day.stops.length) return;
 
-    final ids = day.stops.map((stop) => stop.id).toList();
+    final before = day.stops.map((stop) => stop.id).toList();
+    final ids = List.of(before);
     final moved = ids.removeAt(oldIndex);
     ids.insert(target.clamp(0, ids.length), moved);
 
@@ -698,8 +739,132 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
     if (!mounted) return;
     // The reload carries the server's order and its fresh legs; the local
     // stand-in has done its job.
-    setState(() => _localOrder.remove(day.id));
+    final byId = {for (final stop in day.stops) stop.id: stop};
+    setState(() {
+      _localOrder.remove(day.id);
+      _noteTimeOrder(
+        dayId: day.id,
+        stops: [for (final id in ids) byId[id]!],
+        movedId: moved,
+        undo: (api) => api.itinerary.reorderItems(day.id, before),
+      );
+    });
     ref.invalidate(apiTripProvider(widget.tripId));
+  }
+
+  /// The last move, when it left its day's times out of clock order. The
+  /// order is the traveller's to keep — an appointment can sit where it
+  /// likes — so this only offers a fix, inline, and never blocks.
+  _TimeOrderConflict? _timeConflict;
+  bool _fixingTimes = false;
+
+  /// Records a move's day for the notice. A move that leaves the times in
+  /// order clears it, as does any later move.
+  void _noteTimeOrder({
+    required String dayId,
+    required List<Activity> stops,
+    required String movedId,
+    required Future<void> Function(PlunoApi api) undo,
+  }) {
+    _timeConflict = timesOutOfOrder(stops)
+        ? _TimeOrderConflict(dayId: dayId, movedId: movedId, undo: undo)
+        : null;
+  }
+
+  /// The notice, for as long as its day is still out of order — fixing a
+  /// time by hand clears it as surely as the buttons do.
+  Widget? _timeOrderNotice(_PlanView plan) {
+    final conflict = _timeConflict;
+    if (conflict == null) return null;
+    _PlanDay? day;
+    for (final candidate in plan.days) {
+      if (candidate.id == conflict.dayId) day = candidate;
+    }
+    if (day == null || !timesOutOfOrder(day.stops)) return null;
+    Activity? moved;
+    for (final stop in day.stops) {
+      if (stop.id == conflict.movedId) moved = stop;
+    }
+    final found = day;
+    return _TimeOrderNotice(
+      dayNumber: found.number,
+      busy: _fixingTimes,
+      onAutoFix: () => _retimeDay(found),
+      onEdit: moved == null ? null : () => _editStop(plan, moved!),
+      onUndo: _undoMove,
+      onDismiss: () => setState(() => _timeConflict = null),
+    );
+  }
+
+  /// ปรับเวลาอัตโนมัติ: the day keeps its times, in clock order, and hands
+  /// them out down the new order — so nothing moves to an hour nobody
+  /// picked. Undone from the snackbar by putting the old times back.
+  Future<void> _retimeDay(_PlanDay day) async {
+    final changes = retimeInOrder(day.stops);
+    if (changes.isEmpty || _fixingTimes) return;
+    final previous = {
+      for (final stop in day.stops)
+        if (changes.containsKey(stop.id)) stop.id: stop.time!,
+    };
+    setState(() => _fixingTimes = true);
+    final ok = await _writeTimes(changes);
+    if (!mounted) return;
+    setState(() {
+      _fixingTimes = false;
+      if (ok) _timeConflict = null;
+    });
+    ref.invalidate(apiTripProvider(widget.tripId));
+    if (!ok) return _todo('ปรับเวลาไม่สำเร็จ ลองใหม่อีกครั้ง');
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text('ปรับเวลาวันที่ ${day.number} ให้เรียงตามลำดับแล้ว'),
+        action: SnackBarAction(
+          label: 'เลิกทำ',
+          onPressed: () async {
+            await _writeTimes(previous);
+            if (mounted) ref.invalidate(apiTripProvider(widget.tripId));
+          },
+        ),
+      ));
+  }
+
+  /// `PATCH /items/:id` with a new start time for each. False when any fails.
+  Future<bool> _writeTimes(Map<String, String> times) async {
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      for (final entry in times.entries) {
+        await api.itinerary.updateItem(
+          entry.key,
+          startTime: Patch.value(entry.value),
+        );
+      }
+      return true;
+    } catch (error) {
+      debugPrint('Retiming failed: $error');
+      return false;
+    }
+  }
+
+  /// เลิกทำ: puts the stop back where it was, times untouched.
+  Future<void> _undoMove() async {
+    final conflict = _timeConflict;
+    if (conflict == null || _fixingTimes) return;
+    setState(() => _fixingTimes = true);
+    var ok = true;
+    try {
+      await conflict.undo(await ref.read(plunoApiProvider.future));
+    } catch (error) {
+      debugPrint('Undo move failed: $error');
+      ok = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _fixingTimes = false;
+      if (ok) _timeConflict = null;
+    });
+    ref.invalidate(apiTripProvider(widget.tripId));
+    if (!ok) _todo('เลิกทำไม่สำเร็จ ลองใหม่อีกครั้ง');
   }
 
   Future<void> _deleteStop(Activity stop) async {
@@ -1167,7 +1332,9 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
     try {
       final api = await ref.read(plunoApiProvider.future);
       final legs = await api.itinerary.retryTravelSegments(widget.tripId);
-      if (legs.any((leg) => leg.hasFailed)) {
+      // A leg with no location or no route fails again by design; only the
+      // provider's own failures mean the retry did not take.
+      if (legs.any((leg) => leg.isRetryable)) {
         problem = 'ยังคำนวณระยะทางบางช่วงไม่ได้ ลองใหม่อีกครั้งภายหลัง';
       }
     } catch (error) {
@@ -1178,6 +1345,51 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
     setState(() => _retryingLegs = false);
     ref.invalidate(apiTripProvider(widget.tripId));
     if (problem != null) _todo(problem);
+  }
+
+  /// The leg being handed back to the server's pick, for its spinner.
+  String? _recommendingLegId;
+
+  /// "ให้ระบบแนะนำ" on a leg whose own mode found no route: `AUTO` falls back
+  /// through the modes until one works.
+  Future<void> _recommendLeg(TravelSegment segment) async {
+    if (_recommendingLegId != null) return;
+    setState(() => _recommendingLegId = segment.id);
+    String? problem;
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      final leg = await api.itinerary.recommendTravelMode(segment.id);
+      if (leg.hasFailed) problem = routeFailureMessage(leg);
+    } catch (error) {
+      debugPrint('Travel mode recommendation failed: $error');
+      problem = 'เปลี่ยนวิธีเดินทางไม่สำเร็จ ลองใหม่อีกครั้ง';
+    }
+    if (!mounted) return;
+    setState(() => _recommendingLegId = null);
+    ref.invalidate(apiTripProvider(widget.tripId));
+    if (problem != null) _todo(problem);
+  }
+
+  bool _recommendingAll = false;
+
+  /// Re-picks the mode of every leg the server chose, for trips made back
+  /// when every leg was a drive. Legs the traveller chose are left alone.
+  Future<void> _recommendAllLegs() async {
+    if (_recommendingAll) return;
+    setState(() => _recommendingAll = true);
+    String message;
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      await api.itinerary.recommendTravelSegments(widget.tripId);
+      message = 'อัปเดตวิธีเดินทางตามคำแนะนำแล้ว';
+    } catch (error) {
+      debugPrint('Travel segment recommendation failed: $error');
+      message = 'แนะนำการเดินทางไม่สำเร็จ ลองใหม่อีกครั้ง';
+    }
+    if (!mounted) return;
+    setState(() => _recommendingAll = false);
+    ref.invalidate(apiTripProvider(widget.tripId));
+    _todo(message);
   }
 
   void _todo(String message) {
@@ -1915,11 +2127,17 @@ class _ScheduleCallbacks {
     required this.onDragAt,
     required this.onRetryLegs,
     required this.retryingLegs,
+    required this.onRecommendLeg,
+    required this.recommendingLegId,
   });
 
   /// Asks the server to route the legs that failed, then reloads the plan.
   final VoidCallback onRetryLegs;
   final bool retryingLegs;
+
+  /// Hands a leg the traveller routed in vain back to the server's pick.
+  final ValueChanged<TravelSegment> onRecommendLeg;
+  final String? recommendingLegId;
 
   final VoidCallback onExplore;
 
@@ -1958,6 +2176,7 @@ class _ScheduleList extends StatelessWidget {
     required this.onSelectDay,
     required this.onAddDay,
     required this.callbacks,
+    this.notice,
   });
 
   final List<_PlanDay> days;
@@ -1965,6 +2184,9 @@ class _ScheduleList extends StatelessWidget {
   final ValueChanged<int> onSelectDay;
   final VoidCallback onAddDay;
   final _ScheduleCallbacks callbacks;
+
+  /// Shown above the day: today, the times a move left out of order.
+  final Widget? notice;
 
   @override
   Widget build(BuildContext context) {
@@ -1989,6 +2211,7 @@ class _ScheduleList extends StatelessWidget {
         const SizedBox(height: 12),
         _ExploreBanner(onTap: callbacks.onExplore),
         const SizedBox(height: 12),
+        if (notice != null) ...[notice!, const SizedBox(height: 12)],
         if (days.isEmpty)
           const _EmptyNote('ยังไม่มีวันในแผนนี้')
         else
@@ -2164,6 +2387,8 @@ class _DayCard extends StatelessWidget {
                                 onTap: () => callbacks.onEditLeg(day, i),
                                 onRetry: callbacks.onRetryLegs,
                                 retrying: callbacks.retryingLegs,
+                                onRecommend: callbacks.onRecommendLeg,
+                                recommendingId: callbacks.recommendingLegId,
                               ),
                           _StopCard(
                             stop: day.stops[i],
@@ -2823,6 +3048,8 @@ class _LegRow extends StatelessWidget {
     required this.onTap,
     required this.onRetry,
     required this.retrying,
+    required this.onRecommend,
+    required this.recommendingId,
   });
 
   /// The stop the leg leaves from — needed to tell why routing failed.
@@ -2831,6 +3058,8 @@ class _LegRow extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onRetry;
   final bool retrying;
+  final ValueChanged<TravelSegment> onRecommend;
+  final String? recommendingId;
 
   /// The server's measurement of the same leg, or null when there is none.
   final TravelSegment? segment;
@@ -2844,9 +3073,35 @@ class _LegRow extends StatelessWidget {
     final failed = (segment?.hasFailed ?? false) && !typedOwn;
     // A stop without coordinates can never be routed — retrying would only
     // fail again, so point at the fix instead.
+    // The server says why a leg failed; an older one did not, and then the
+    // stops' own coordinates are the best guess.
+    final reason = segment?.failureReason;
     final unroutable = failed &&
-        !((from.location?.hasCoordinates ?? false) &&
-            (stop.location?.hasCoordinates ?? false));
+        (segment!.lacksCoordinates ||
+            (reason == null &&
+                !((from.location?.hasCoordinates ?? false) &&
+                    (stop.location?.hasCoordinates ?? false))));
+
+    // The provider found no route in this mode — retrying cannot help, and
+    // the server's retry skips these. An older server never said so, but a
+    // mode the traveller picked has no fallback, so its failure meant the same.
+    final noRoute = failed &&
+        !unroutable &&
+        (segment!.hasNoRoute ||
+            (reason == null &&
+                segment!.travelModeSource == TravelModeSource.user));
+    // The traveller's own pick: the server's recommendation, which falls back
+    // through the modes, is the way out. A recommended leg with no route has
+    // already been through every mode it would try.
+    final noRouteInMode = noRoute && !segment!.isRecommended;
+    // The "แนะนำ" mark belongs to the server's mode, so only when the label
+    // is the server's and not the traveller's own description of the leg.
+    final recommended = !failed &&
+        segment != null &&
+        segment!.isCalculated &&
+        segment!.isRecommended &&
+        leg?.type == null &&
+        (leg?.customType?.isEmpty ?? true);
 
     final String label;
     final IconData icon;
@@ -2855,6 +3110,14 @@ class _LegRow extends StatelessWidget {
       label = 'เพิ่มตำแหน่งเพื่อคำนวณระยะทาง';
       icon = Icons.wrong_location_outlined;
       tone = AppColors.muted;
+    } else if (noRouteInMode) {
+      label = 'ไม่พบเส้นทาง${travelModeLabels[segment!.travelMode]}';
+      icon = travelModeIcon(segment!.travelMode);
+      tone = _legFailed;
+    } else if (noRoute) {
+      label = 'ไม่พบเส้นทางระหว่างสองจุดนี้';
+      icon = Icons.wrong_location_outlined;
+      tone = _legFailed;
     } else if (failed) {
       label = 'คำนวณระยะทางไม่สำเร็จ';
       icon = Icons.sync_problem;
@@ -2904,7 +3167,20 @@ class _LegRow extends StatelessWidget {
                   ),
                 ),
               ),
-              if (failed && !unroutable) ...[
+              if (recommended) ...[
+                const SizedBox(width: 8),
+                const _RecommendedMark(),
+              ],
+              if (noRouteInMode) ...[
+                const SizedBox(width: 8),
+                _RetryLegButton(
+                  buttonKey: recommendLegButtonKey,
+                  label: 'ให้ระบบแนะนำ',
+                  icon: Icons.auto_awesome,
+                  retrying: recommendingId == segment!.id,
+                  onTap: () => onRecommend(segment!),
+                ),
+              ] else if (failed && !unroutable && !noRoute) ...[
                 const SizedBox(width: 8),
                 _RetryLegButton(retrying: retrying, onTap: onRetry),
               ],
@@ -2918,15 +3194,24 @@ class _LegRow extends StatelessWidget {
 
 /// "ลองใหม่" on a failed leg; a spinner while the retry is out.
 class _RetryLegButton extends StatelessWidget {
-  const _RetryLegButton({required this.retrying, required this.onTap});
+  const _RetryLegButton({
+    required this.retrying,
+    required this.onTap,
+    this.buttonKey = retryLegButtonKey,
+    this.label = 'ลองใหม่',
+    this.icon = Icons.refresh,
+  });
 
   final bool retrying;
   final VoidCallback onTap;
+  final Key buttonKey;
+  final String label;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      key: retryLegButtonKey,
+      key: buttonKey,
       onTap: retrying ? null : onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
@@ -2949,13 +3234,49 @@ class _RetryLegButton extends StatelessWidget {
                 ),
               )
             else
-              const Icon(Icons.refresh, size: 14, color: _legFailed),
+              Icon(icon, size: 14, color: _legFailed),
             const SizedBox(width: 4),
-            const Text(
-              'ลองใหม่',
-              style: TextStyle(
+            Text(
+              label,
+              style: const TextStyle(
                 color: _legFailed,
                 fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "✨ แนะนำ" beside a leg whose mode the server picked, so a walk it chose
+/// does not read as one the traveller planned.
+class _RecommendedMark extends StatelessWidget {
+  const _RecommendedMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'ระบบแนะนำวิธีเดินทางนี้ แตะเพื่อเปลี่ยน',
+      child: Container(
+        height: 22,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        decoration: BoxDecoration(
+          color: primaryColor.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.auto_awesome, size: 12, color: primaryColor),
+            SizedBox(width: 3),
+            Text(
+              'แนะนำ',
+              style: TextStyle(
+                color: primaryColor,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -3866,6 +4187,184 @@ class _InfoChip extends StatelessWidget {
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// True when the [stops] that have a time are not in clock order. Stops
+/// without one sit anywhere. `HH:mm` compares as text.
+bool timesOutOfOrder(List<Activity> stops) {
+  String? last;
+  for (final stop in stops) {
+    final time = stop.time;
+    if (time == null) continue;
+    if (last != null && time.compareTo(last) < 0) return true;
+    last = time;
+  }
+  return false;
+}
+
+/// The day's own times, sorted, handed out down [stops] in their order —
+/// only to stops that have a time. Returns the stops whose time changes.
+Map<String, String> retimeInOrder(List<Activity> stops) {
+  final timed = [
+    for (final stop in stops)
+      if (stop.time != null) stop
+  ];
+  final sorted = [for (final stop in timed) stop.time!]..sort();
+  return {
+    for (var i = 0; i < timed.length; i++)
+      if (timed[i].time != sorted[i]) timed[i].id: sorted[i],
+  };
+}
+
+class _TimeOrderConflict {
+  const _TimeOrderConflict({
+    required this.dayId,
+    required this.movedId,
+    required this.undo,
+  });
+
+  final String dayId;
+
+  /// The stop that was moved — แก้ไขเอง opens it.
+  final String movedId;
+
+  /// Puts the move back.
+  final Future<void> Function(PlunoApi api) undo;
+}
+
+/// The notice's box, for tests to find.
+const timeOrderNoticeKey = Key('time-order-notice');
+
+/// The inline warning after a move: no modal, so the drag is not
+/// interrupted. Fix the times, fix one by hand, take the move back, or close
+/// it and keep the order as it is.
+class _TimeOrderNotice extends StatelessWidget {
+  const _TimeOrderNotice({
+    required this.dayNumber,
+    required this.busy,
+    required this.onAutoFix,
+    required this.onEdit,
+    required this.onUndo,
+    required this.onDismiss,
+  });
+
+  final int dayNumber;
+  final bool busy;
+  final VoidCallback onAutoFix;
+  final VoidCallback? onEdit;
+  final VoidCallback onUndo;
+  final VoidCallback onDismiss;
+
+  static const _amber = Color(0xFFB26A00);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: timeOrderNoticeKey,
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF6E5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFF5D9A6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(Icons.schedule, size: 18, color: _amber),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'เวลาในวันที่ $dayNumber ไม่เรียงตามลำดับ',
+                      style: const TextStyle(
+                        color: AppColors.foreground,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'ปรับเวลาให้เรียงตามลำดับใหม่ หรือคงไว้ถ้าตั้งใจ',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'คงลำดับนี้ไว้',
+                visualDensity: VisualDensity.compact,
+                onPressed: busy ? null : onDismiss,
+                icon: const Icon(Icons.close, size: 18, color: AppColors.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton(
+                onPressed: busy ? null : onAutoFix,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.brandOrange,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                child: busy
+                    ? const SizedBox.square(
+                        dimension: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'ปรับเวลาอัตโนมัติ',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+              ),
+              if (onEdit != null)
+                TextButton(
+                  onPressed: busy ? null : onEdit,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.foreground,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text(
+                    'แก้ไขเอง',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              TextButton(
+                onPressed: busy ? null : onUndo,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.muted,
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: const Text(
+                  'เลิกทำ',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
           ),
         ],
       ),

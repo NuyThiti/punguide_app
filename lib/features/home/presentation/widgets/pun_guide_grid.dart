@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/api/pluno_api.dart';
+import '../../../../core/config/feature_flags.dart';
 import '../../../../shared/models/feed_rows.dart';
 import '../../../../shared/widgets/moderation_notice.dart';
 import '../../../puntok/presentation/widgets/puntok_card.dart';
@@ -81,10 +82,17 @@ class PunGuideGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // With Puntok switched off a clip has nowhere to open, so no wall shows one.
+    final shown = kPuntokEnabled
+        ? trips
+        : [
+            for (final trip in trips)
+              if (!trip.isClip) trip
+          ];
     final left = <TripListItem>[];
     final right = <TripListItem>[];
-    for (var i = 0; i < trips.length; i++) {
-      (i.isEven ? left : right).add(trips[i]);
+    for (var i = 0; i < shown.length; i++) {
+      (i.isEven ? left : right).add(shown[i]);
     }
 
     return Padding(

@@ -751,19 +751,32 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
     }
   }
 
-  /// "นำทางบน Map" — Google Maps at the stop's pin, or a search for its name
-  /// when the stop was typed by hand and has no coordinates.
+  /// "นำทางบน Map" — Google Maps at the stop's **place**, with its listing,
+  /// rather than a bare pin at its coordinates. Google's own link or id come
+  /// from the place's details when the server has them; otherwise the name
+  /// beside the trip's destination finds it. See [placeMapsUri].
   Future<void> _openMap(Activity stop) async {
     final location = stop.location;
-    final query = location != null && location.hasCoordinates
-        ? '${location.latitude},${location.longitude}'
-        : [location?.name ?? stop.title, _destination]
-            .where((part) => part.isNotEmpty)
-            .join(' ');
-    final uri = Uri.https('www.google.com', '/maps/search/', {
-      'api': '1',
-      'query': query,
-    });
+    final placeId = location?.placeId?.trim();
+    PlaceDetails? details;
+    if (placeId != null && placeId.isNotEmpty) {
+      try {
+        details = await ref
+            .read(placeDetailsProvider(placeId).future)
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {
+        // No details: the name and the destination still find the place.
+      }
+    }
+    final uri = placeMapsUri(
+      name: location?.name ?? stop.title,
+      address: details?.address,
+      area: _destination,
+      latitude: location?.latitude,
+      longitude: location?.longitude,
+      googlePlaceId: details?.externalRef,
+      googleMapsUri: details?.googleMapsUri,
+    );
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!opened) _snack('เปิดแผนที่ไม่สำเร็จ');

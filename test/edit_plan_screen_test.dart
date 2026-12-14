@@ -865,6 +865,147 @@ void main() {
     });
   });
 
+  group('เวลาไม่เรียงหลังย้าย', () {
+    /// Day 1 as the server returns it once s2 has been dragged above s1:
+    /// 18:00 now comes before 08:30.
+    List<Map<String, dynamic>> swappedDay() {
+      final days = _filledDay();
+      final stops = days.first['activities'] as List<Map<String, dynamic>>;
+      final swapped = stops.reversed.toList();
+      for (var i = 0; i < swapped.length; i++) {
+        swapped[i]['order'] = i;
+      }
+      days.first['activities'] = swapped;
+      return days;
+    }
+
+    Map<String, dynamic> stopJson(String id) => <String, dynamic>{
+          'id': id,
+          'title': id,
+          'category': 'sightseeing',
+          'order': 0,
+          'cost': 0,
+        };
+
+    Future<void> dragSecondAboveFirst(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(393 * 3, 2400 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      adapter.replies['GET /trips/trip-1'] = [
+        FakeReply(200, _tripJson(days: _filledDay())),
+        FakeReply(200, _tripJson(days: swappedDay())),
+      ];
+      adapter.replies['PATCH /days/d1/items/order'] = [
+        FakeReply(200, _filledDay().first)
+      ];
+      adapter.replies['PATCH /items/s1'] = [FakeReply(200, stopJson('s1'))];
+      adapter.replies['PATCH /items/s2'] = [FakeReply(200, stopJson('s2'))];
+
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await dragStopTo(
+        tester,
+        find.byIcon(Icons.drag_handle).last,
+        tester.getTopLeft(find.text('วัดเชียงทอง').first) + const Offset(20, 4),
+      );
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a move that breaks the clock order warns inline, no modal',
+        (tester) async {
+      await dragSecondAboveFirst(tester);
+
+      // The move itself went through untouched.
+      expect(adapter.bodyOf('PATCH /days/d1/items/order'), {
+        'itemIds': ['s2', 's1'],
+      });
+      expect(find.byKey(timeOrderNoticeKey), findsOneWidget);
+      expect(find.text('เวลาในวันที่ 1 ไม่เรียงตามลำดับ'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('ปรับเวลาอัตโนมัติ'), findsOneWidget);
+      expect(find.text('แก้ไขเอง'), findsOneWidget);
+      expect(find.text('เลิกทำ'), findsOneWidget);
+      // No time was written for the traveller.
+      expect(adapter.paths.any((p) => p.startsWith('PATCH /items/')), isFalse);
+    });
+
+    testWidgets('ปรับเวลาอัตโนมัติ hands the day\'s times out in the new order',
+        (tester) async {
+      await dragSecondAboveFirst(tester);
+
+      await tester.tap(find.text('ปรับเวลาอัตโนมัติ'));
+      await tester.pumpAndSettle();
+
+      // Same two times, now in clock order down the new sequence.
+      expect(adapter.bodyOf('PATCH /items/s2'), {'startTime': '08:30'});
+      expect(adapter.bodyOf('PATCH /items/s1'), {'startTime': '18:00'});
+      expect(
+          find.text('ปรับเวลาวันที่ 1 ให้เรียงตามลำดับแล้ว'), findsOneWidget);
+      // The snackbar offers the old times back.
+      expect(
+        find.descendant(
+            of: find.byType(SnackBar), matching: find.text('เลิกทำ')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('เลิกทำ sends the day back to its old order', (tester) async {
+      await dragSecondAboveFirst(tester);
+
+      await tester.tap(find.text('เลิกทำ'));
+      await tester.pumpAndSettle();
+
+      expect(lastBodyOf('PATCH /days/d1/items/order'), {
+        'itemIds': ['s1', 's2'],
+      });
+      expect(adapter.paths.any((p) => p.startsWith('PATCH /items/')), isFalse);
+    });
+
+    testWidgets('closing it keeps the order as the traveller set it',
+        (tester) async {
+      await dragSecondAboveFirst(tester);
+
+      await tester.tap(find.byTooltip('คงลำดับนี้ไว้'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(timeOrderNoticeKey), findsNothing);
+      expect(adapter.paths.any((p) => p.startsWith('PATCH /items/')), isFalse);
+      expect(
+        adapter.paths.where((p) => p == 'PATCH /days/d1/items/order').length,
+        1,
+      );
+    });
+  });
+
+  test('timesOutOfOrder skips stops without a time', () {
+    Activity at(String id, String? time) => Activity(
+          id: id,
+          title: id,
+          category: ActivityCategory.sightseeing,
+          order: 0,
+          cost: 0,
+          time: time,
+        );
+    expect(timesOutOfOrder([at('a', '09:00'), at('b', null), at('c', '10:00')]),
+        isFalse);
+    expect(timesOutOfOrder([at('a', '10:45'), at('b', '09:00')]), isTrue);
+    // The screenshot's day: 10:45, 09:00, 12:15 becomes 09:00, 10:45, 12:15.
+    expect(
+      retimeInOrder([
+        at('wat-pho', '10:45'),
+        at('palace', '09:00'),
+        at('olive', '12:15'),
+        at('free', null),
+      ]),
+      {'wat-pho': '09:00', 'palace': '10:45'},
+    );
+  });
+
   testWidgets('a stop opens its writing and offers นำทาง, then closes again',
       (tester) async {
     // Tall on purpose: the cards sit under the map and the day picker, and a
@@ -1834,6 +1975,305 @@ void main() {
 
       expect(find.text('เพิ่มตำแหน่งเพื่อคำนวณระยะทาง'), findsOneWidget);
       expect(find.byKey(retryLegButtonKey), findsNothing);
+    });
+  });
+
+  group('วิธีเดินทาง', () {
+    Map<String, dynamic> seg({
+      String mode = 'WALK',
+      String source = 'AUTO',
+      String status = 'CALCULATED',
+      int? minutes = 7,
+      double? km = 0.5,
+      String? reason,
+    }) =>
+        <String, dynamic>{
+          if (reason != null) 'failureReason': reason,
+          'id': 'seg1',
+          'dayId': 'd1',
+          'fromPlaceId': 's1',
+          'toPlaceId': 's2',
+          'order': 0,
+          'travelMode': mode,
+          'travelModeSource': source,
+          'routeStatus': status,
+          'durationMinutes': minutes,
+          'distanceKilometers': km,
+        };
+
+    /// Two located stops whose leg only the server has described.
+    List<Map<String, dynamic>> day(Map<String, dynamic> segment) => [
+          <String, dynamic>{
+            'id': 'd1',
+            'dayNumber': 1,
+            'date': '2026-08-20',
+            'activities': <Map<String, dynamic>>[
+              {
+                'id': 's1',
+                'title': 'วัดโพธิ์',
+                'category': 'sightseeing',
+                'order': 0,
+                'cost': 0,
+                'location': {'name': 'วัดโพธิ์', 'lat': 13.74, 'lng': 100.49},
+              },
+              {
+                'id': 's2',
+                'title': 'พระบรมมหาราชวัง',
+                'category': 'sightseeing',
+                'order': 1,
+                'cost': 0,
+                'location': {'name': 'วัง', 'lat': 13.75, 'lng': 100.49},
+              },
+            ],
+            'travelSegments': [segment],
+          },
+        ];
+
+    Future<void> open(WidgetTester tester, Map<String, dynamic> segment) async {
+      tester.view.physicalSize = const Size(393 * 3, 1800 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      adapter.replies['GET /trips/trip-1'] = [
+        FakeReply(200, _tripJson(days: day(segment))),
+      ];
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a walk the server picked reads as เดิน, marked แนะนำ',
+        (tester) async {
+      await open(tester, seg());
+
+      expect(find.text('เดิน • 7 นาที • 0.5 กม.'), findsOneWidget);
+      expect(find.text('แนะนำ'), findsOneWidget);
+      expect(find.text('ขับรถ'), findsNothing);
+    });
+
+    testWidgets('a mode the traveller picked carries no แนะนำ mark',
+        (tester) async {
+      await open(
+        tester,
+        seg(mode: 'TRANSIT', source: 'USER', minutes: 25, km: 6.3),
+      );
+
+      expect(find.text('ขนส่งสาธารณะ • 25 นาที • 6.3 กม.'), findsOneWidget);
+      expect(find.text('แนะนำ'), findsNothing);
+    });
+
+    testWidgets(
+        'the sheet ticks แนะนำอัตโนมัติ and saves a new mode on the tap',
+        (tester) async {
+      await open(tester, seg());
+      adapter.replies['PATCH /travel-segments/seg1/travel-mode'] = [
+        FakeReply(
+            200, seg(mode: 'TRANSIT', source: 'USER', minutes: 25, km: 6.3)),
+      ];
+
+      await tester.tap(find.text('เดิน • 7 นาที • 0.5 กม.'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TravelLegSheet), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(routeModeResultKey),
+          matching: find.text('ระบบแนะนำ: เดิน • 7 นาที • 0.5 กม.'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(routeModeChipKey(TravelMode.transit)));
+      await tester.pumpAndSettle();
+
+      expect(adapter.bodyOf('PATCH /travel-segments/seg1/travel-mode'),
+          {'travelMode': 'TRANSIT'});
+      expect(
+        find.descendant(
+          of: find.byKey(routeModeResultKey),
+          matching: find.text('ขนส่งสาธารณะ • 25 นาที • 6.3 กม.'),
+        ),
+        findsOneWidget,
+      );
+      // Saved already — the sheet stays open for the rest of the leg.
+      expect(find.byType(TravelLegSheet), findsOneWidget);
+      // Nothing of the traveller's own description went up with it.
+      expect(adapter.paths, isNot(contains('PATCH /items/s2')));
+    });
+
+    testWidgets('แนะนำอัตโนมัติ sends AUTO', (tester) async {
+      await open(
+          tester, seg(mode: 'DRIVE', source: 'USER', minutes: 4, km: 2.1));
+      adapter.replies['PATCH /travel-segments/seg1/travel-mode'] = [
+        FakeReply(200, seg()),
+      ];
+
+      await tester.tap(find.text('ขับรถ • 4 นาที • 2.1 กม.'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(routeModeChipKey(null)));
+      await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
+
+      expect(adapter.bodyOf('PATCH /travel-segments/seg1/travel-mode'),
+          {'travelMode': 'AUTO'});
+      expect(find.text('ระบบแนะนำ: เดิน • 7 นาที • 0.5 กม.'), findsOneWidget);
+    });
+
+    testWidgets('no route in the picked mode offers ให้ระบบแนะนำ, not a retry',
+        (tester) async {
+      await open(
+        tester,
+        seg(
+          mode: 'TRANSIT',
+          source: 'USER',
+          status: 'FAILED',
+          minutes: null,
+          km: null,
+        ),
+      );
+      adapter.replies['PATCH /travel-segments/seg1/travel-mode'] = [
+        FakeReply(200, seg(mode: 'DRIVE', minutes: 9, km: 3.2)),
+      ];
+
+      expect(find.text('ไม่พบเส้นทางขนส่งสาธารณะ'), findsOneWidget);
+      expect(find.byKey(retryLegButtonKey), findsNothing);
+
+      final recommend = find.byKey(recommendLegButtonKey);
+      await tester.ensureVisible(recommend);
+      await tester.pumpAndSettle();
+      await tester.tap(recommend);
+      await tester.pumpAndSettle();
+      // The reload goes out once the PATCH has landed.
+      await tester.pumpAndSettle();
+
+      expect(adapter.bodyOf('PATCH /travel-segments/seg1/travel-mode'),
+          {'travelMode': 'AUTO'});
+      // The plan reloads afterwards.
+      expect(
+        adapter.paths.where((p) => p == 'GET /trips/trip-1').length,
+        greaterThan(1),
+      );
+    });
+
+    testWidgets('NO_COORDINATES asks for a location and hides the modes',
+        (tester) async {
+      // Both stops carry coordinates here, so only the server's reason can
+      // tell the row that the leg cannot be routed.
+      await open(
+        tester,
+        seg(
+          mode: 'DRIVE',
+          status: 'FAILED',
+          minutes: null,
+          km: null,
+          reason: 'NO_COORDINATES',
+        ),
+      );
+
+      expect(find.text('เพิ่มตำแหน่งเพื่อคำนวณระยะทาง'), findsOneWidget);
+      expect(find.byKey(retryLegButtonKey), findsNothing);
+      expect(find.byKey(recommendLegButtonKey), findsNothing);
+
+      await tester.tap(find.text('เพิ่มตำแหน่งเพื่อคำนวณระยะทาง'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(routeModeChipKey(null)), findsNothing);
+      expect(find.byKey(routeModeChipKey(TravelMode.walk)), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(routeModeResultKey),
+          matching: find.textContaining('ยังไม่มีตำแหน่ง'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a recommendation with NO_ROUTE offers neither retry nor AUTO',
+        (tester) async {
+      await open(
+        tester,
+        seg(
+          mode: 'DRIVE',
+          status: 'FAILED',
+          minutes: null,
+          km: null,
+          reason: 'NO_ROUTE',
+        ),
+      );
+
+      expect(find.text('ไม่พบเส้นทางระหว่างสองจุดนี้'), findsOneWidget);
+      expect(find.byKey(retryLegButtonKey), findsNothing);
+      expect(find.byKey(recommendLegButtonKey), findsNothing);
+    });
+
+    testWidgets('PROVIDER_ERROR on an own pick is worth a retry',
+        (tester) async {
+      await open(
+        tester,
+        seg(
+          mode: 'WALK',
+          source: 'USER',
+          status: 'FAILED',
+          minutes: null,
+          km: null,
+          reason: 'PROVIDER_ERROR',
+        ),
+      );
+
+      expect(find.text('คำนวณระยะทางไม่สำเร็จ'), findsOneWidget);
+      expect(find.byKey(retryLegButtonKey), findsOneWidget);
+      expect(find.byKey(recommendLegButtonKey), findsNothing);
+    });
+
+    testWidgets('ให้ระบบแนะนำ that lands on a stop with no location says so',
+        (tester) async {
+      await open(
+        tester,
+        seg(
+          mode: 'TRANSIT',
+          source: 'USER',
+          status: 'FAILED',
+          minutes: null,
+          km: null,
+          reason: 'NO_ROUTE',
+        ),
+      );
+      adapter.replies['PATCH /travel-segments/seg1/travel-mode'] = [
+        FakeReply(
+          200,
+          seg(
+            mode: 'DRIVE',
+            status: 'FAILED',
+            minutes: null,
+            km: null,
+            reason: 'NO_COORDINATES',
+          ),
+        ),
+      ];
+
+      final recommend = find.byKey(recommendLegButtonKey);
+      await tester.ensureVisible(recommend);
+      await tester.pumpAndSettle();
+      await tester.tap(recommend);
+      await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('ยังไม่มีตำแหน่ง'), findsOneWidget);
+    });
+
+    testWidgets('แนะนำการเดินทางใหม่ in the menu re-picks every leg',
+        (tester) async {
+      await open(tester, seg(mode: 'DRIVE', minutes: 4, km: 0.4));
+      adapter.replies['POST /trips/trip-1/travel-segments/recommend'] = [
+        FakeReply(200, [seg()]),
+      ];
+
+      await tester.tap(find.byKey(planMenuButtonKey));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(recommendAllLegsButtonKey));
+      await tester.pumpAndSettle();
+
+      expect(adapter.paths,
+          contains('POST /trips/trip-1/travel-segments/recommend'));
+      expect(find.text('อัปเดตวิธีเดินทางตามคำแนะนำแล้ว'), findsOneWidget);
     });
   });
 

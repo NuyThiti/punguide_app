@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pluno/core/config/feature_flags.dart';
+import 'package:pluno/shared/models/feed_rows.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/router/app_router.dart';
 import 'package:pluno/features/auth/domain/auth_session.dart';
@@ -142,7 +144,7 @@ Future<void> _tapTab(WidgetTester tester, ProfileTab tab) async {
     of: find.byType(ProfileTabBar),
     matching: find.byType(InkWell),
   );
-  await tester.tap(tabs.at(ProfileTab.values.indexOf(tab)));
+  await tester.tap(tabs.at(ProfileTabBar.visibleTabs.indexOf(tab)));
   await tester.pumpAndSettle();
 }
 
@@ -237,7 +239,8 @@ void main() {
     expect(progress(), 1);
   });
 
-  testWidgets('the strip carries five tabs, albums among them', (tester) async {
+  testWidgets('the strip carries every visible tab, albums among them',
+      (tester) async {
     _usePhone(tester);
 
     await tester.pumpWidget(_harness());
@@ -247,7 +250,7 @@ void main() {
       of: find.byType(ProfileTabBar),
       matching: find.byType(InkWell),
     );
-    expect(tabs, findsNWidgets(ProfileTab.values.length));
+    expect(tabs, findsNWidgets(ProfileTabBar.visibleTabs.length));
     expect(ProfileTab.values, contains(ProfileTab.albums));
   });
 
@@ -370,7 +373,7 @@ void main() {
     expect(find.text('คลิปเยาวราช'), findsOneWidget);
     expect(find.text('เยาวราช, กรุงเทพฯ'), findsOneWidget);
     expect(find.text('Editing'), findsNothing);
-  });
+  }, skip: !kPuntokEnabled);
 
   testWidgets('tab 1 walls everything the traveller owns', (tester) async {
     _usePhone(tester);
@@ -379,7 +382,9 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final trip in _mine) {
-      expect(find.text(trip.title), findsOneWidget);
+      // With Puntok off, a clip has no card anywhere.
+      final shown = kPuntokEnabled || !trip.isClip;
+      expect(find.text(trip.title), shown ? findsOneWidget : findsNothing);
     }
   });
 
@@ -419,7 +424,7 @@ void main() {
     expect(find.text('คลิปเยาวราช'), findsOneWidget);
     expect(find.text('รวมคาเฟ่ลับย่านพระนคร'), findsNothing);
     expect(find.text('เที่ยวดานัง 4 วัน'), findsNothing);
-  });
+  }, skip: !kPuntokEnabled);
 
   testWidgets('an empty shelf explains itself per tab', (tester) async {
     _usePhone(tester);
@@ -586,8 +591,8 @@ void main() {
         );
       }
       // The design's own placeholders are gone.
-      expect(find.descendant(of: hero, matching: find.text('2.9K')),
-          findsNothing);
+      expect(
+          find.descendant(of: hero, matching: find.text('2.9K')), findsNothing);
     });
 
     testWidgets('read as a dash, never a zero, when the read fails',

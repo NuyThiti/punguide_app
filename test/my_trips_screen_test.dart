@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pluno/core/config/feature_flags.dart';
 import 'package:pluno/core/api/api_providers.dart';
 import 'package:pluno/core/router/app_router.dart';
 import 'package:pluno/features/auth/domain/auth_session.dart';
@@ -92,7 +93,7 @@ Future<void> _tapTab(WidgetTester tester, ProfileTab tab) async {
     of: find.byType(ProfileTabBar),
     matching: find.byType(InkWell),
   );
-  await tester.tap(tabs.at(ProfileTab.values.indexOf(tab)));
+  await tester.tap(tabs.at(ProfileTabBar.visibleTabs.indexOf(tab)));
   await tester.pumpAndSettle();
 }
 
@@ -125,8 +126,9 @@ void main() {
     // Tab 1 is every draft now — the plan and the clip — and each card
     // carries the tag, whichever kind of card it is.
     expect(find.byType(PunGuideCard), findsOneWidget);
-    expect(find.byType(PuntokCard), findsOneWidget);
-    expect(find.text('Editing'), findsNWidgets(2));
+    expect(find.byType(PuntokCard),
+        kPuntokEnabled ? findsOneWidget : findsNothing);
+    expect(find.text('Editing'), findsNWidgets(kPuntokEnabled ? 2 : 1));
   });
 
   testWidgets('drafts offer no bookmark either', (tester) async {
@@ -176,7 +178,7 @@ void main() {
     expect(find.text('เชียงราย 2 วัน 1 คืน'), findsNothing);
     // The tag rides on a clip card too.
     expect(find.text('Editing'), findsOneWidget);
-  });
+  }, skip: !kPuntokEnabled);
 
   testWidgets('the albums tab cannot hold a draft and says so', (tester) async {
     _phone(tester);

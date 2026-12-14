@@ -8,6 +8,7 @@ import '../../features/ai_chat/presentation/ai_chat_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/create_post/presentation/create_post_screen.dart';
 import '../../features/create_post/presentation/edit_post_screen.dart';
+import '../config/feature_flags.dart';
 import '../../features/create_puntok/presentation/create_puntok_screen.dart';
 import '../../features/create_trip/presentation/create_trip_screen.dart';
 import '../../features/create_trip/presentation/edit_trip_brief_screen.dart';
@@ -248,6 +249,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/puntok',
+      redirect: _puntokGate,
       name: AppRoute.puntok.name,
       pageBuilder: (context, state) =>
           _instantPage(state, const PuntokScreen()),
@@ -256,6 +258,7 @@ final appRouter = GoRouter(
     // keep swiping through them. Without it there is nothing to show.
     GoRoute(
       path: '/puntok/view',
+      redirect: _puntokGate,
       name: AppRoute.puntokViewer.name,
       pageBuilder: (context, state) => _instantPage(
         state,
@@ -268,6 +271,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/puntok/create',
+      redirect: _puntokGate,
       name: AppRoute.createPuntok.name,
       pageBuilder: (context, state) =>
           _instantPage(state, const CreatePuntokScreen()),
@@ -387,3 +391,8 @@ final appRouter = GoRouter(
     body: Center(child: Text(state.error.toString())),
   ),
 );
+
+/// Every Puntok route sends the traveller home while the feature is off — a
+/// deep link or a stale `goNamed` lands somewhere real instead of a hidden page.
+String? _puntokGate(BuildContext context, GoRouterState state) =>
+    kPuntokEnabled ? null : '/';

@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:url_launcher_platform_interface/link.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pluno/core/api/api_providers.dart';
 import 'package:pluno/core/api/pluno_api.dart';
@@ -242,6 +245,25 @@ Future<void> _openMenu(WidgetTester tester, {int index = 0}) async {
   await tester.pumpAndSettle();
   await tester.tap(menu);
   await tester.pumpAndSettle();
+}
+
+/// Stands in for the platform's URL opener and keeps what it was asked to
+/// open.
+class _FakeLauncher extends UrlLauncherPlatform
+    with MockPlatformInterfaceMixin {
+  final opened = <Uri>[];
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> canLaunch(String url) async => true;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(Uri.parse(url));
+    return true;
+  }
 }
 
 void main() {
@@ -766,6 +788,77 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  group('นำทางบน Map', () {
+    const placeId = '7f1c2a9e-4b3d-4e8a-9c21-5d6e7f8a9b0c';
+    late _FakeLauncher launcher;
+
+    setUp(() {
+      launcher = _FakeLauncher();
+      UrlLauncherPlatform.instance = launcher;
+    });
+
+    List<Map<String, dynamic>> pinnedDays() {
+      final days = _twoDays();
+      final first = (days.first['activities'] as List).first as Map;
+      first['location'] = {
+        'name': 'Le Banneton Café',
+        'placeId': placeId,
+        'lat': 19.889,
+        'lng': 102.135,
+      };
+      return days;
+    }
+
+    Future<void> openMap(WidgetTester tester) async {
+      await _openMenu(tester);
+      await tester.tap(find.text('นำทางบน Map'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("opens Google's listing for the place, not a pin",
+        (tester) async {
+      tester.view.physicalSize = const Size(393 * 3, 1100 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      await _pumpTrip(
+        tester,
+        trip: _tripJson(days: pinnedDays()),
+        extra: {
+          'GET /places/$placeId': [
+            const FakeReply(200, {
+              'externalRef': 'ChIJbanneton',
+              'name': 'Le Banneton Café',
+            }),
+          ],
+        },
+      );
+      await openMap(tester);
+
+      final uri = launcher.opened.single;
+      expect(uri.queryParameters['query'], 'Le Banneton Café');
+      expect(uri.queryParameters['query_place_id'], 'ChIJbanneton');
+      expect(uri.queryParameters['query'], isNot(contains('19.889')));
+    });
+
+    testWidgets('with no details, searches the name in the destination',
+        (tester) async {
+      tester.view.physicalSize = const Size(393 * 3, 1100 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      await _pumpTrip(tester, trip: _tripJson(days: pinnedDays()));
+      await openMap(tester);
+
+      final uri = launcher.opened.single;
+      expect(
+        uri.queryParameters['query'],
+        'Le Banneton Café Luang Prabang, Laos',
+      );
+      expect(uri.queryParameters.containsKey('query_place_id'), isFalse);
+    });
   });
 
   testWidgets('บันทึก reports that it is not wired', (tester) async {

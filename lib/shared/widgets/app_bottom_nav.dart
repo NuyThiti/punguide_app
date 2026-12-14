@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../core/config/feature_flags.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 
@@ -72,16 +73,20 @@ class AppBottomNav extends StatelessWidget {
                   // holds its slot in the row and gives it the label the
                   // other four have, on the same baseline.
                   _CreateLabel(onTap: onCreate),
-                  _NavItem(
-                    asset: 'assets/icons/nav_puntok.svg',
-                    label: 'Puntok',
-                    selected: active == AppRoute.puntok ||
-                        active == AppRoute.discover,
-                    onTap: () => onTap(AppRoute.puntok),
-                  ),
+                  if (kPuntokEnabled)
+                    _NavItem(
+                      asset: 'assets/icons/nav_puntok.svg',
+                      label: 'Puntok',
+                      selected: active == AppRoute.puntok ||
+                          active == AppRoute.discover,
+                      onTap: () => onTap(AppRoute.puntok),
+                    ),
                   _NavItem(
                     asset: 'assets/icons/nav_profile.svg',
                     label: 'Profile',
+                    // With Puntok hidden, Profile takes both right-hand slots
+                    // so the create button stays dead centre.
+                    flex: kPuntokEnabled ? 1 : 2,
                     selected: active == AppRoute.profile,
                     onTap: () => onTap(AppRoute.profile),
                   ),
@@ -175,12 +180,14 @@ class _NavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.flex = 1,
   });
 
   final String asset;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final int flex;
 
   @override
   Widget build(BuildContext context) {
@@ -190,6 +197,7 @@ class _NavItem extends StatelessWidget {
     final labelColor = selected ? AppColors.navActive : AppColors.navLabelIdle;
 
     return Expanded(
+      flex: flex,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

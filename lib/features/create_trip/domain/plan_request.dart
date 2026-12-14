@@ -23,8 +23,13 @@ PlanGenerationRequest buildPlanRequest({
   double perPersonPerDay = 0,
   String lodging = '',
   List<String> constraintLabels = const <String>[],
+  List<String> selectedPlaceIds = const <String>[],
 }) {
   return PlanGenerationRequest(
+    // Our own place ids, straight off the แนะนำสถานที่ sheet. The server
+    // takes at most 40 and 400s on an id it does not know, so the list is
+    // trimmed here rather than left to fail the whole ask.
+    selectedPlaceIds: selectedPlaceIds.take(40).toList(growable: false),
     trip: PlanTripInput(
       destination: destination.trim(),
       destinationPlace: destinationPlace,

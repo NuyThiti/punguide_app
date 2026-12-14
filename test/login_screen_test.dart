@@ -103,7 +103,7 @@ void main() {
     expect(find.text('เข้าสู่ระบบด้วย Google'), findsOneWidget);
     expect(find.text('เข้าสู่ระบบด้วย Apple'), findsOneWidget);
     expect(find.text('ยังไม่มีบัญชี?'), findsOneWidget);
-    expect(find.text('สมัครสมาชิก'), findsOneWidget);
+    expect(find.text('เข้าชมแบบโหมด Guest'), findsOneWidget);
     // The old light header is gone with the redesign.
     expect(find.text('บัญชีผู้ใช้'), findsNothing);
   });
@@ -174,7 +174,27 @@ void main() {
     expect(find.text('home-stub'), findsNothing);
   });
 
-  testWidgets('สมัครสมาชิก runs the same Google flow', (tester) async {
+  testWidgets('the Guest link opens a guest session and leaves login',
+      (tester) async {
+    _phone(tester);
+    final container = _container(tester);
+    await tester.pumpWidget(_harness(container));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('เข้าชมแบบโหมด Guest'));
+    await tester.pumpAndSettle();
+
+    // Guest is a real (throwaway) session, not a dismissal: the screen leaves
+    // behind an account that the rest of the app must treat as locked.
+    final session = container.read(authSessionProvider);
+    expect(session, isNotNull);
+    expect(session!.isGuest, isTrue);
+    expect(container.read(isGuestProvider), isTrue);
+    expect(find.text('home-stub'), findsOneWidget);
+  });
+
+  testWidgets('signing in with Google is not marked as a guest',
+      (tester) async {
     _phone(tester);
     final container = _container(
       tester,
@@ -183,10 +203,11 @@ void main() {
     await tester.pumpWidget(_harness(container));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('สมัครสมาชิก'));
+    await tester.tap(find.text('เข้าสู่ระบบด้วย Google'));
     await tester.pumpAndSettle();
 
-    expect(container.read(authSessionProvider), isNotNull);
+    expect(container.read(authSessionProvider)?.isGuest, isFalse);
+    expect(container.read(isGuestProvider), isFalse);
   });
 
   testWidgets('the username and password form is gone', (tester) async {
@@ -200,6 +221,8 @@ void main() {
     expect(find.byType(Form), findsNothing);
     expect(find.text('อีเมลหรือชื่อผู้ใช้'), findsNothing);
     expect(find.text('รหัสผ่าน'), findsNothing);
+    // Sign-up left with the password flow; Google/Apple create the account.
+    expect(find.text('สมัครสมาชิก'), findsNothing);
     expect(find.byIcon(Icons.visibility_outlined), findsNothing);
   });
 

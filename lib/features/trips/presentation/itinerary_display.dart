@@ -49,7 +49,7 @@ IconData travelModeIcon(TravelMode mode) => switch (mode) {
       TravelMode.drive => Icons.directions_car,
       TravelMode.walk => Icons.directions_walk,
       TravelMode.bicycle => Icons.directions_bike,
-      TravelMode.transit => Icons.directions_bus_filled_outlined,
+      TravelMode.transit => Icons.directions_transit,
     };
 
 /// The traveller's own description of the leg wins over the server's measured
@@ -108,6 +108,24 @@ String legLabel(Activity stop, TravelSegment? segment) {
 String legShortLabel(Activity stop, TravelSegment? segment) {
   final parts = legParts(stop, segment, withDistance: false, withCost: false);
   return parts.isEmpty ? 'ยังไม่ระบุ' : parts.join(' • ');
+}
+
+/// Why a failed leg has no numbers, in the words the traveller can act on.
+String routeFailureMessage(TravelSegment segment) {
+  final mode = travelModeLabels[segment.travelMode]!;
+  return switch (segment.failureReason) {
+    RouteFailureReason.noCoordinates =>
+      'สถานที่ในช่วงนี้ยังไม่มีตำแหน่ง เพิ่มตำแหน่งก่อนจึงจะคำนวณเส้นทางได้',
+    // A recommendation has already fallen back through every mode it tries.
+    RouteFailureReason.noRoute => segment.isRecommended
+        ? 'ไม่พบเส้นทางระหว่างสองจุดนี้'
+        : 'ไม่พบเส้นทาง$mode ลองเลือกวิธีอื่น หรือให้ระบบแนะนำ',
+    RouteFailureReason.providerError =>
+      'ระบบคำนวณเส้นทางขัดข้อง ลองใหม่อีกครั้งภายหลัง',
+    null => segment.isRecommended
+        ? 'ยังคำนวณเส้นทางไม่ได้ ลองใหม่อีกครั้งภายหลัง'
+        : 'ไม่พบเส้นทาง$mode ลองเลือกวิธีอื่น หรือให้ระบบแนะนำ',
+  };
 }
 
 String trimZero(double value) => value == value.roundToDouble()

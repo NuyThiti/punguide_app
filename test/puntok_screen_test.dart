@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pluno/core/config/feature_flags.dart';
 import 'package:pluno/core/api/api_providers.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/router/app_router.dart';
@@ -306,7 +307,7 @@ void main() {
 
     // Two "Puntok" labels: the header title and the nav item.
     expect(find.text('Puntok'), findsNWidgets(2));
-  });
+  }, skip: !kPuntokEnabled);
 
   testWidgets('Top Punguide asks for popular content posts', (tester) async {
     await _pumpPuntok(tester);

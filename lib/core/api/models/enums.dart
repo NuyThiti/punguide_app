@@ -249,8 +249,8 @@ enum TravelType {
 
 /// The routing mode asked of Google. Note the SCREAMING_CASE wire values.
 ///
-/// Only [drive] is routable today; the other three pass validation and then
-/// come back as 400 "not supported yet".
+/// [drive], [walk] and [transit] are routable; [bicycle] passes validation and
+/// then comes back as 400 "not supported yet".
 enum TravelMode {
   drive('DRIVE'),
   walk('WALK'),
@@ -262,9 +262,46 @@ enum TravelMode {
   final String wire;
 
   /// Whether the API can currently calculate a route for this mode.
-  bool get isSupported => this == TravelMode.drive;
+  bool get isSupported => this != TravelMode.bicycle;
 
   static TravelMode? from(Object? value) => _lookup(values, value);
+}
+
+/// Why a [RouteStatus.failed] leg has no numbers — each wants a different fix.
+enum RouteFailureReason {
+  /// A stop has no coordinates (typed by hand, or saved without its place).
+  /// No mode can route it; the fix is a location, and the provider was never
+  /// asked.
+  noCoordinates('NO_COORDINATES'),
+
+  /// The provider answered: no route in this mode. Retrying the same mode will
+  /// not help (the server's retry skips these); another mode might.
+  noRoute('NO_ROUTE'),
+
+  /// The provider failed — down, timed out, quota. Worth a retry.
+  providerError('PROVIDER_ERROR');
+
+  const RouteFailureReason(this.wire);
+
+  final String wire;
+
+  static RouteFailureReason? from(Object? value) => _lookup(values, value);
+}
+
+/// Who picked a leg's [TravelMode].
+enum TravelModeSource {
+  /// The server recommended it, and may change it when the plan moves — a
+  /// stop dragged 10 km away turns a walk into a drive.
+  auto('AUTO'),
+
+  /// The traveller chose it; it survives every reorder.
+  user('USER');
+
+  const TravelModeSource(this.wire);
+
+  final String wire;
+
+  static TravelModeSource? from(Object? value) => _lookup(values, value);
 }
 
 enum RouteStatus {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../core/config/feature_flags.dart';
 import '../../core/theme/app_colors.dart';
 
 /// What the traveller picked in the create sheet.
@@ -95,13 +96,16 @@ class CreateSheet extends StatelessWidget {
                   //   subtitle: 'สร้างโพส อัปเดตสเตตัส และพูดคุยกับคอมมูนิตี้',
                   //   onTap: () => Navigator.of(context).pop(CreateAction.post),
                   // ),
-                  const SizedBox(height: 14),
-                  _PlainOption(
-                    icon: 'assets/icons/create_puntok.svg',
-                    title: 'Puntok',
-                    subtitle: 'สร้างคลิปสั้นจากทริป ลงฟีด Puntok',
-                    onTap: () => Navigator.of(context).pop(CreateAction.puntok),
-                  ),
+                  if (kPuntokEnabled) ...[
+                    const SizedBox(height: 14),
+                    _PlainOption(
+                      icon: 'assets/icons/create_puntok.svg',
+                      title: 'Puntok',
+                      subtitle: 'สร้างคลิปสั้นจากทริป ลงฟีด Puntok',
+                      onTap: () =>
+                          Navigator.of(context).pop(CreateAction.puntok),
+                    ),
+                  ],
                 ],
               ),
             ),

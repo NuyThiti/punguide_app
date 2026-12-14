@@ -95,6 +95,11 @@ class ApiException implements Exception {
 
   bool get isRateLimited => statusCode == 429;
 
+  /// A Guest account tried to publish. The fix is to sign in with Google or
+  /// Apple, which upgrades the account in place and leaves the draft intact —
+  /// so offer that rather than reporting a plain refusal.
+  bool get isGuestBlocked => error == 'GUEST_NOT_ALLOWED';
+
   /// Sharing a post whose content the inline check rejected outright — the
   /// post is saved (shared, private, [ModerationStatus.rejected]), just not
   /// published. [moderation] carries the reason; checked on [error] rather

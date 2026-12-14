@@ -38,6 +38,12 @@ final sessionRestoredProvider = FutureProvider<void>(
 final isSignedInProvider =
     Provider<bool>((ref) => ref.watch(authSessionProvider) != null);
 
+/// Whether the live session is a Guest, for the screens that have to lock
+/// publishing. False when nobody is signed in — there is nothing to lock yet.
+final isGuestProvider = Provider<bool>(
+  (ref) => ref.watch(authSessionProvider)?.isGuest ?? false,
+);
+
 /// How the app obtains a Firebase ID token for `POST /auth/firebase`.
 ///
 /// Ships unconfigured. Override this one provider with a `firebase_auth`
@@ -143,8 +149,13 @@ class AuthController extends StateNotifier<AuthSession?> {
     state = AuthSession.fromUser(result.user);
   }
 
-  /// Signs in with a Firebase ID token — the Google path. The account is
-  /// created on first use from the Google profile.
+  /// Signs in with a Firebase ID token — the Google and Apple path. The
+  /// account is created on first use from the provider's profile.
+  ///
+  /// Deliberately does **not** sign out first: called while a Guest session is
+  /// live, the backend upgrades that same account in place — same id, drafts
+  /// intact — and only falls back to a plain sign-in when the Google/Apple
+  /// account already exists.
   Future<void> signInWithFirebase(String firebaseIdToken) async {
     final api = await _resolveApi();
     if (api == null) {
@@ -152,6 +163,22 @@ class AuthController extends StateNotifier<AuthSession?> {
       return;
     }
     final result = await api.auth.loginWithFirebase(firebaseIdToken);
+    if (!mounted) return;
+    state = AuthSession.fromUser(result.user);
+  }
+
+  /// Opens a throwaway Guest session.
+  ///
+  /// Mints a **new** account every call, so this belongs behind a deliberate
+  /// tap and never on the restore path. Throws [ApiException] —
+  /// `isRateLimited` past five a minute.
+  Future<void> signInAsGuest() async {
+    final api = await _resolveApi();
+    if (api == null) {
+      await _signInLocally('guest', isGuest: true);
+      return;
+    }
+    final result = await api.auth.guest();
     if (!mounted) return;
     state = AuthSession.fromUser(result.user);
   }
@@ -255,7 +282,7 @@ class AuthController extends StateNotifier<AuthSession?> {
   /// The offline stand-in. Keeps the pending state honest, and shapes the
   /// session exactly as [AuthSession.fromUser] would — a username/password
   /// account has no email until it signs in with Google.
-  Future<void> _signInLocally(String username) async {
+  Future<void> _signInLocally(String username, {bool isGuest = false}) async {
     await Future<void>.delayed(const Duration(milliseconds: 600));
     if (!mounted) return;
     state = AuthSession(
@@ -263,6 +290,7 @@ class AuthController extends StateNotifier<AuthSession?> {
       handle: '@$username',
       email: '',
       avatarImage: AuthSession.demo.avatarImage,
+      isGuest: isGuest,
     );
   }
 

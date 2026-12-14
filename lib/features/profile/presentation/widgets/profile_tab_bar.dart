@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../../core/config/feature_flags.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../providers/profile_providers.dart';
 
@@ -49,6 +50,13 @@ class ProfileTabBar extends StatelessWidget {
     ),
   ];
 
+  /// The tabs the strip actually draws, left to right — Puntok's drops out
+  /// while the feature is switched off.
+  static List<ProfileTab> get visibleTabs => [
+        for (final spec in _tabs)
+          if (kPuntokEnabled || spec.tab != ProfileTab.clips) spec.tab,
+      ];
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -56,13 +64,14 @@ class ProfileTabBar extends StatelessWidget {
       child: Row(
         children: [
           for (final spec in _tabs)
-            Expanded(
-              child: _Tab(
-                spec: spec,
-                selected: spec.tab == active,
-                onTap: () => onSelected(spec.tab),
+            if (kPuntokEnabled || spec.tab != ProfileTab.clips)
+              Expanded(
+                child: _Tab(
+                  spec: spec,
+                  selected: spec.tab == active,
+                  onTap: () => onSelected(spec.tab),
+                ),
               ),
-            ),
         ],
       ),
     );

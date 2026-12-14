@@ -19,7 +19,9 @@ class TravelSegment {
     required this.toPlaceId,
     required this.order,
     required this.travelMode,
+    this.travelModeSource = TravelModeSource.auto,
     required this.routeStatus,
+    this.failureReason,
     this.durationSeconds,
     this.durationMinutes,
     this.distanceMeters,
@@ -34,8 +36,12 @@ class TravelSegment {
         toPlaceId: Json.requiredString(json, 'toPlaceId'),
         order: Json.integer(json, 'order') ?? 0,
         travelMode: TravelMode.from(json['travelMode']) ?? TravelMode.drive,
+        // Older servers never sent it, and every leg they made was theirs.
+        travelModeSource: TravelModeSource.from(json['travelModeSource']) ??
+            TravelModeSource.auto,
         routeStatus:
             RouteStatus.from(json['routeStatus']) ?? RouteStatus.failed,
+        failureReason: RouteFailureReason.from(json['failureReason']),
         durationSeconds: Json.integer(json, 'durationSeconds'),
         durationMinutes: Json.integer(json, 'durationMinutes'),
         distanceMeters: Json.integer(json, 'distanceMeters'),
@@ -61,8 +67,17 @@ class TravelSegment {
 
   /// The leg between stops `n` and `n + 1` has `order == n`.
   final int order;
+
+  /// The mode actually routed — never "AUTO". When the server picks, it falls
+  /// back (transit → drive, a long walk → drive) until one works; when the
+  /// traveller picks, it does not, and a failure stays [RouteStatus.failed].
   final TravelMode travelMode;
+  final TravelModeSource travelModeSource;
   final RouteStatus routeStatus;
+
+  /// Why a failed leg failed; null on a calculated one, and on failures from
+  /// servers older than the field.
+  final RouteFailureReason? failureReason;
 
   /// All four measures are null together when [routeStatus] is
   /// [RouteStatus.failed] — the provider was down, or a stop has no coordinates.
@@ -74,8 +89,26 @@ class TravelSegment {
 
   bool get isCalculated => routeStatus == RouteStatus.calculated;
 
-  /// Retryable via `POST /trips/:tripId/travel-segments/retry`.
   bool get hasFailed => routeStatus == RouteStatus.failed;
+
+  /// A stop has no location, so no mode can route the leg.
+  bool get lacksCoordinates =>
+      hasFailed && failureReason == RouteFailureReason.noCoordinates;
+
+  /// The provider found no route in [travelMode]; another mode might.
+  bool get hasNoRoute =>
+      hasFailed && failureReason == RouteFailureReason.noRoute;
+
+  /// Worth `POST /trips/:tripId/travel-segments/retry`: the provider failed,
+  /// or an older server did not say why. A missing location or a mode with no
+  /// route fails the same way again, and the server skips the latter anyway.
+  bool get isRetryable =>
+      hasFailed &&
+      failureReason != RouteFailureReason.noCoordinates &&
+      failureReason != RouteFailureReason.noRoute;
+
+  /// The server chose [travelMode]; worth a small "แนะนำ" mark.
+  bool get isRecommended => travelModeSource == TravelModeSource.auto;
 }
 
 /// The result of `POST /routes/calculate`.

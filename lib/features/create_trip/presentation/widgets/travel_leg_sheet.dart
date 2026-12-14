@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/api/api_providers.dart';
 import '../../../../core/api/pluno_api.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../trips/presentation/itinerary_display.dart';
 import '../../domain/plan_labels.dart';
 
 const _green = Color(0xFF2E6B4C);
@@ -35,6 +36,22 @@ const travelTypeChips = <TravelType>[
 /// A chip, for tests: several labels also print on the leg rows behind.
 Key travelTypeChipKey(TravelType type) => ValueKey('travel-type-${type.wire}');
 
+/// The routing modes the server can measure, in the sheet's order. `null` is
+/// "แนะนำอัตโนมัติ" — `AUTO` on the wire.
+const routeModeChoices = <TravelMode?>[
+  null,
+  TravelMode.walk,
+  TravelMode.transit,
+  TravelMode.drive,
+];
+
+/// A routing-mode chip, for tests; `null` is แนะนำอัตโนมัติ.
+Key routeModeChipKey(TravelMode? mode) =>
+    ValueKey('route-mode-${mode?.wire ?? 'AUTO'}');
+
+/// The line under the routing chips: what the server measured.
+const routeModeResultKey = Key('route-mode-result');
+
 /// เพิ่มการเดินทาง — how the traveller gets to [to] from [from].
 ///
 /// A leg has no row of its own: it is stored on the stop it arrives at, in
@@ -48,6 +65,8 @@ Future<bool> showTravelLegSheet(
   required LegEnd to,
   required Activity arriving,
   List<Activity> emptyLegs = const <Activity>[],
+  TravelSegment? segment,
+  ValueChanged<TravelSegment>? onSegmentChanged,
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -62,6 +81,8 @@ Future<bool> showTravelLegSheet(
       to: to,
       arriving: arriving,
       emptyLegs: emptyLegs,
+      segment: segment,
+      onSegmentChanged: onSegmentChanged,
     ),
   );
   return saved ?? false;
@@ -75,6 +96,8 @@ class TravelLegSheet extends ConsumerStatefulWidget {
     required this.to,
     required this.arriving,
     required this.emptyLegs,
+    this.segment,
+    this.onSegmentChanged,
   });
 
   final String tripId;
@@ -82,6 +105,13 @@ class TravelLegSheet extends ConsumerStatefulWidget {
   final LegEnd to;
   final Activity arriving;
   final List<Activity> emptyLegs;
+
+  /// The server's route for this leg, whose mode the sheet can change. Null
+  /// when there is none yet — then the section is left out.
+  final TravelSegment? segment;
+
+  /// A new mode was saved; it is saved on the tap, not with บันทึก.
+  final ValueChanged<TravelSegment>? onSegmentChanged;
 
   @override
   ConsumerState<TravelLegSheet> createState() => _TravelLegSheetState();
@@ -102,9 +132,61 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
 
   bool get _isEditing => widget.arriving.travelFromPrevious != null;
 
+  /// The route as last saved — updated in place when the mode changes.
+  TravelSegment? _segment;
+
+  /// The routing chip whose request is out; `routeModeChoices` holds null
+  /// for AUTO, so a flag says whether anything is pending at all.
+  TravelMode? _pendingMode;
+  bool _changingMode = false;
+
+  /// The chip that reads as picked: AUTO for any leg the server chose.
+  TravelMode? get _pickedMode {
+    final segment = _segment;
+    if (segment == null || segment.isRecommended) return null;
+    return segment.travelMode;
+  }
+
+  Future<void> _pickMode(TravelMode? mode) async {
+    final segment = _segment;
+    if (segment == null || _changingMode) return;
+    // Picking the chip already picked would re-route for nothing — except a
+    // recommendation the provider failed on, where it is the retry.
+    if (mode == _pickedMode && !(mode == null && segment.isRetryable)) return;
+    setState(() {
+      _changingMode = true;
+      _pendingMode = mode;
+    });
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      final updated = mode == null
+          ? await api.itinerary.recommendTravelMode(segment.id)
+          : await api.itinerary.setTravelMode(segment.id, mode);
+      if (!mounted) return;
+      setState(() {
+        _segment = updated;
+        _changingMode = false;
+      });
+      widget.onSegmentChanged?.call(updated);
+    } on ApiException catch (failure) {
+      _modeFailed('เปลี่ยนวิธีเดินทางไม่สำเร็จ: ${failure.message}');
+    } catch (error) {
+      _modeFailed('เปลี่ยนวิธีเดินทางไม่สำเร็จ: $error');
+    }
+  }
+
+  void _modeFailed(String message) {
+    if (!mounted) return;
+    setState(() => _changingMode = false);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   void initState() {
     super.initState();
+    _segment = widget.segment;
     final leg = widget.arriving.travelFromPrevious;
     if (leg != null) {
       _type = leg.type;
@@ -246,7 +328,13 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _RouteBanner(from: widget.from, to: widget.to),
-                    const SizedBox(height: 18),
+                    if (_segment != null) ...[
+                      const SizedBox(height: 18),
+                      _routeModes(_segment!),
+                      const SizedBox(height: 18),
+                      const _Label('รายละเอียดการเดินทาง (ไม่บังคับ)'),
+                    ] else
+                      const SizedBox(height: 18),
                     _typeChips(),
                     if (_type == TravelType.other) ...[
                       const SizedBox(height: 10),
@@ -339,6 +427,51 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
           const Divider(height: 1, color: AppColors.line),
         ],
       ),
+    );
+  }
+
+  /// วิธีเดินทาง — the mode the server routes this leg in, and what that came
+  /// to. Saved on the tap: it is a separate thing from the description below.
+  Widget _routeModes(TravelSegment segment) {
+    final picked = _pickedMode;
+    // No mode can route a stop without a location, so the chips would only
+    // send requests that fail the same way; the message says what will work.
+    if (segment.lacksCoordinates) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _Label('วิธีเดินทาง (คำนวณเวลาและระยะทางให้)'),
+          _RouteResult(segment: segment),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _Label('วิธีเดินทาง (คำนวณเวลาและระยะทางให้)'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 10,
+          children: [
+            for (final mode in routeModeChoices)
+              _TypeChip(
+                key: routeModeChipKey(mode),
+                label:
+                    mode == null ? 'แนะนำอัตโนมัติ' : travelModeLabels[mode]!,
+                icon: _changingMode && _pendingMode == mode
+                    ? null
+                    : (mode == null
+                        ? Icons.auto_awesome
+                        : travelModeIcon(mode)),
+                busy: _changingMode && _pendingMode == mode,
+                selected: picked == mode,
+                onTap: () => _pickMode(mode),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _RouteResult(segment: segment),
+      ],
     );
   }
 
@@ -538,6 +671,69 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
   }
 }
 
+/// "✨ ระบบแนะนำ: เดิน • 7 นาที • 0.5 กม.", or why there is no route.
+class _RouteResult extends StatelessWidget {
+  const _RouteResult({required this.segment});
+
+  final TravelSegment segment;
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = travelModeLabels[segment.travelMode]!;
+    final String text;
+    final Color tone;
+    if (segment.hasFailed) {
+      text = routeFailureMessage(segment);
+      // A missing location is a step to take, not an error.
+      tone =
+          segment.lacksCoordinates ? AppColors.muted : const Color(0xFFD9534F);
+    } else {
+      final parts = <String>[
+        mode,
+        if (segment.durationMinutes != null) '${segment.durationMinutes} นาที',
+        if (segment.distanceKilometers != null)
+          '${trimZero(segment.distanceKilometers!)} กม.',
+      ];
+      text = segment.isRecommended
+          ? 'ระบบแนะนำ: ${parts.join(' • ')}'
+          : parts.join(' • ');
+      tone = _green;
+    }
+    return Container(
+      key: routeModeResultKey,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            segment.hasFailed
+                ? Icons.wrong_location_outlined
+                : (segment.isRecommended
+                    ? Icons.auto_awesome
+                    : travelModeIcon(segment.travelMode)),
+            size: 16,
+            color: tone,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: tone,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// "1 จาก สนามบินหลวงพระบาง → 2 Manda de Laos".
 class _RouteBanner extends StatelessWidget {
   const _RouteBanner({required this.from, required this.to});
@@ -610,12 +806,16 @@ class _TypeChip extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.accent = false,
+    this.busy = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final IconData? icon;
+
+  /// A spinner in place of the icon while the chip's choice is saving.
+  final bool busy;
 
   /// The "+ เพิ่มเติม" chip is orange even when not picked.
   final bool accent;
@@ -648,7 +848,14 @@ class _TypeChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (icon != null) ...[
+            if (busy) ...[
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 1.8, color: fg),
+              ),
+              const SizedBox(width: 6),
+            ] else if (icon != null) ...[
               Icon(icon, size: 16, color: fg),
               const SizedBox(width: 4),
             ],

@@ -12,7 +12,7 @@ class RoutesApi {
   /// Time and distance between two points, cached for 24 hours on the key
   /// origin + destination + mode.
   ///
-  /// Only [TravelMode.drive] is routable today; the others come back as a 400.
+  /// [TravelMode.bicycle] is not routable yet and comes back as a 400.
   /// A POST, because two coordinate pairs have no business in a query string.
   Future<RouteCalculation> calculate({
     required RouteWaypoint origin,

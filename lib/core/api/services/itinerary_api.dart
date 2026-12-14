@@ -261,18 +261,38 @@ class ItineraryApi {
     return TravelSegment.listFrom(body);
   }
 
-  /// Recalculates one leg with a different mode, leaving its neighbours alone.
+  /// Recalculates one leg with the traveller's own [travelMode], leaving its
+  /// neighbours alone. The leg comes back `USER`-sourced and is routed in that
+  /// mode only — no fallback, so "no transit route" is a failed leg.
   ///
-  /// Only [TravelMode.drive] works today; the rest return a 400.
+  /// [TravelMode.bicycle] is not supported yet and returns a 400.
   Future<TravelSegment> setTravelMode(
     String segmentId,
     TravelMode travelMode,
-  ) async {
+  ) =>
+      _patchTravelMode(segmentId, travelMode.wire);
+
+  /// Hands one leg back to the server's recommendation (`AUTO`). The reply
+  /// carries the mode it settled on, never "AUTO" itself.
+  Future<TravelSegment> recommendTravelMode(String segmentId) =>
+      _patchTravelMode(segmentId, 'AUTO');
+
+  Future<TravelSegment> _patchTravelMode(String segmentId, String wire) async {
     final body = await _client.patch<Map<String, dynamic>>(
       '/travel-segments/$segmentId/travel-mode',
-      body: <String, dynamic>{'travelMode': travelMode.wire},
+      body: <String, dynamic>{'travelMode': wire},
     );
     return TravelSegment.fromJson(Json.asMap(body));
+  }
+
+  /// Re-picks the mode of every `AUTO` leg on the trip and returns *all* the
+  /// trip's legs, every day. `USER` legs are left alone. For trips made before
+  /// the server chose modes — not something to call on every open.
+  Future<List<TravelSegment>> recommendTravelSegments(String tripId) async {
+    final body = await _client.post<List<dynamic>>(
+      '/trips/$tripId/travel-segments/recommend',
+    );
+    return TravelSegment.listFrom(body);
   }
 
   /// Recalculates only the failed legs of a trip and returns *all* of them.

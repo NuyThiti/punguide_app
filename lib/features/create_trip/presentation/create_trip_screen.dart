@@ -18,6 +18,7 @@ import '../../trips/domain/models/trip.dart';
 import '../domain/plan_request.dart';
 import 'providers/destination_search_providers.dart';
 import 'widgets/plan_review_sheet.dart';
+import 'widgets/suggest_places_sheet.dart';
 import '../../trips/presentation/providers/trip_providers.dart';
 
 class CreateTripScreen extends ConsumerStatefulWidget {
@@ -52,6 +53,15 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
   /// The resolved place behind the destination text, when the type-ahead
   /// found one. `POST /trips` takes it under `destinationPlace`.
   DestinationPlace? _destinationPlace;
+
+  /// Places picked out of แนะนำสถานที่, in the order they were tapped. They
+  /// go up as `selectedPlaceIds`, which the planner must fit into the days;
+  /// anything it cannot fit comes back as a warning on the draft.
+  final List<Place> _picks = <Place>[];
+
+  /// True while the destination's coordinates are being looked up for the
+  /// sheet, so the banner cannot be tapped twice into two sheets.
+  bool _exploring = false;
 
   /// 0 until the traveller picks something. Kept beside the dates because
   /// "จำนวนคืน" sets a length with no dates attached.
@@ -371,11 +381,16 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
   /// has to work around.
   List<Widget> _budgetStep() {
     return [
-      _ExploreBanner(
-        onTap: () => _showError(
-          'สร้างแผนก่อน แล้วจึงสำรวจสถานที่แนะนำได้',
+      _ExploreBanner(busy: _exploring, onTap: _explorePlaces),
+      if (_picks.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _PickedPlaces(
+          places: _picks,
+          onRemove: (place) => setState(
+            () => _picks.removeWhere((p) => p.id == place.id),
+          ),
         ),
-      ),
+      ],
       const SizedBox(height: 20),
       const TripSectionTitle(
         title: 'งบต่อคน / วัน',
@@ -505,8 +520,58 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
     if (selected == null || !mounted) return;
 
     setState(() {
+      final changed = selected.place?.placeId != _destinationPlace?.placeId ||
+          selected.value != _destinationController.text;
       _destinationController.text = selected.value;
       _destinationPlace = selected.place;
+      // The picks were suggested around the old destination; keeping them
+      // would send the planner places nowhere near the new one.
+      if (changed) _picks.clear();
+    });
+  }
+
+  /// Opens แนะนำสถานที่ around the chosen destination and keeps what comes
+  /// back. Nothing is written: the ids ride along with the next ask.
+  Future<void> _explorePlaces() async {
+    if (_exploring) return;
+    if (!_canCreate) {
+      _showError('เลือกจุดหมายก่อนสำรวจสถานที่');
+      _formKey.currentState?.validate();
+      return;
+    }
+
+    setState(() => _exploring = true);
+    DestinationPlace? place;
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      place = await _plannerDestinationPlace(api);
+      // A destination typed by hand carries no place id, so the lookup above
+      // has nothing to resolve. The suggestions still need a point: find one
+      // by name, the same way the type-ahead would have.
+      place ??= await _destinationByName(api);
+    } catch (error) {
+      debugPrint('Explore lookup failed: $error');
+    }
+    if (!mounted) return;
+    setState(() => _exploring = false);
+
+    if (place == null || !place.hasCoordinates) {
+      _showError('ยังหาพิกัดของจุดหมายนี้ไม่ได้ ลองเลือกจุดหมายอีกครั้ง');
+      return;
+    }
+
+    final picked = await pickSuggestedPlaces(
+      context,
+      latitude: place.latitude!,
+      longitude: place.longitude!,
+      initial: _picks,
+    );
+    // Null is a dismissed sheet, which leaves the earlier picks alone.
+    if (picked == null || !mounted) return;
+    setState(() {
+      _picks
+        ..clear()
+        ..addAll(picked);
     });
   }
 
@@ -656,6 +721,7 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
         perPersonPerDay: _perPersonPerDay,
         lodging: _lodging,
         constraintLabels: _constraints,
+        selectedPlaceIds: [for (final place in _picks) place.id],
       );
       // The same ask retried keeps its key; anything changed mints a new one.
       final ask = jsonEncode(request.toJson());
@@ -722,6 +788,43 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
       return resolved;
     } catch (error) {
       debugPrint('Destination lookup failed: $error');
+      return null;
+    }
+  }
+
+  /// Coordinates for a destination that was typed rather than picked.
+  ///
+  /// `/places/autocomplete` answers with cities and regions only, so its top
+  /// hit for what is in the field is the same place the traveller would have
+  /// tapped. The result is kept on [_destinationPlace], so the planner gets
+  /// it too and a second tap on สำรวจ costs nothing.
+  Future<DestinationPlace?> _destinationByName(PlunoApi api) async {
+    final typed = _destinationController.text.trim();
+    if (typed.isEmpty) return null;
+    try {
+      final session = ref.read(placesSessionProvider).token;
+      final hits = await api.places.autocomplete(typed, sessionToken: session);
+      if (hits.isEmpty) return null;
+      final lookup = await api.places.details(
+        hits.first.externalRef,
+        sessionToken: session,
+      );
+      if (!lookup.hasCoordinates) return null;
+      final resolved = DestinationPlace(
+        name: hits.first.mainText,
+        placeId: hits.first.externalRef,
+        country:
+            hits.first.secondaryText.isEmpty ? null : hits.first.secondaryText,
+        latitude: lookup.latitude,
+        longitude: lookup.longitude,
+      );
+      // Only while the field still reads what was looked up.
+      if (_destinationController.text.trim() == typed) {
+        _destinationPlace = resolved;
+      }
+      return resolved;
+    } catch (error) {
+      debugPrint('Destination name lookup failed: $error');
       return null;
     }
   }
@@ -2533,9 +2636,10 @@ class _ThinkingState extends State<_Thinking> {
 }
 
 class _ExploreBanner extends StatelessWidget {
-  const _ExploreBanner({required this.onTap});
+  const _ExploreBanner({required this.onTap, this.busy = false});
 
   final VoidCallback onTap;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -2580,35 +2684,128 @@ class _ExploreBanner extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             GestureDetector(
-              onTap: onTap,
+              onTap: busy ? null : onTap,
               child: Container(
                 height: 34,
                 padding: const EdgeInsets.symmetric(horizontal: 13),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFF7D63),
+                  color: const Color(0xFFFF7D63)
+                      .withValues(alpha: busy ? 0.55 : 1),
                   borderRadius: BorderRadius.circular(99),
                 ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'สำรวจ',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                child: busy
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'สำรวจ',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          SizedBox(width: 2),
+                          Icon(Icons.chevron_right,
+                              size: 17, color: Colors.white),
+                        ],
                       ),
-                    ),
-                    SizedBox(width: 2),
-                    Icon(Icons.chevron_right, size: 17, color: Colors.white),
-                  ],
-                ),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// What came back from แนะนำสถานที่, under the banner that opened it.
+///
+/// Shown in full rather than as a count: these are the only part of the ask
+/// the traveller chose place by place, and an id sent by mistake lands as a
+/// real stop in the plan.
+class _PickedPlaces extends StatelessWidget {
+  const _PickedPlaces({required this.places, required this.onRemove});
+
+  final List<Place> places;
+  final ValueChanged<Place> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'สถานที่ที่เลือกไว้ ${places.length} แห่ง',
+          style: const TextStyle(
+            color: AppColors.muted,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final place in places)
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 7, 7, 7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF4EE),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(
+                    color: const Color(0xFFFF7D63).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Text(
+                        place.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF1E1E1E),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Tooltip(
+                      message: 'เอาออก',
+                      child: GestureDetector(
+                        onTap: () => onRemove(place),
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFF7D63),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.close,
+                              size: 12, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

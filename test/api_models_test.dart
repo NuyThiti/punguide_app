@@ -99,7 +99,9 @@ void main() {
 
     test('only DRIVE is routable today', () {
       expect(TravelMode.drive.isSupported, isTrue);
-      expect(TravelMode.walk.isSupported, isFalse);
+      expect(TravelMode.walk.isSupported, isTrue);
+      expect(TravelMode.transit.isSupported, isTrue);
+      expect(TravelMode.bicycle.isSupported, isFalse);
     });
 
     test('place categories fold into the itinerary taxonomy', () {
@@ -172,6 +174,45 @@ void main() {
       expect(segment.hasFailed, isTrue);
       expect(segment.durationMinutes, isNull);
       expect(segment.calculatedAt, isNull);
+      // No travelModeSource from an older server: it was the server's pick.
+      expect(segment.travelModeSource, TravelModeSource.auto);
+    });
+
+    test('a walking leg the traveller chose decodes its source', () {
+      final segment = TravelSegment.fromJson(<String, dynamic>{
+        'id': 'seg-2',
+        'dayId': 'day-1',
+        'fromPlaceId': 'stop-1',
+        'toPlaceId': 'stop-2',
+        'order': 0,
+        'travelMode': 'WALK',
+        'travelModeSource': 'USER',
+        'routeStatus': 'CALCULATED',
+        'durationMinutes': 7,
+        'distanceKilometers': 0.5,
+      });
+      expect(segment.travelMode, TravelMode.walk);
+      expect(segment.travelModeSource, TravelModeSource.user);
+      expect(segment.isRecommended, isFalse);
+    });
+
+    test('failureReason tells which failures a retry can fix', () {
+      TravelSegment failed(String? reason) => TravelSegment.fromJson({
+            'id': 's',
+            'dayId': 'd',
+            'fromPlaceId': 'a',
+            'toPlaceId': 'b',
+            'travelMode': 'DRIVE',
+            'routeStatus': 'FAILED',
+            if (reason != null) 'failureReason': reason,
+          });
+      expect(failed('NO_COORDINATES').lacksCoordinates, isTrue);
+      expect(failed('NO_COORDINATES').isRetryable, isFalse);
+      expect(failed('NO_ROUTE').hasNoRoute, isTrue);
+      expect(failed('NO_ROUTE').isRetryable, isFalse);
+      expect(failed('PROVIDER_ERROR').isRetryable, isTrue);
+      // An older server never said; a retry is the safe guess.
+      expect(failed(null).isRetryable, isTrue);
     });
 
     test('segments are matched by stop id, not by position', () {

@@ -15,6 +15,7 @@ class AuthUser {
     this.name,
     this.email,
     this.avatarUrl,
+    this.isGuest = false,
   });
 
   factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
@@ -23,6 +24,7 @@ class AuthUser {
         name: Json.string(json, 'name'),
         email: Json.string(json, 'email'),
         avatarUrl: Json.string(json, 'avatarUrl'),
+        isGuest: Json.boolean(json, 'isGuest'),
       );
 
   final String id;
@@ -30,6 +32,11 @@ class AuthUser {
   final String? name;
   final String? email;
   final String? avatarUrl;
+
+  /// A throwaway account from `POST /auth/guest`. It can plan and save drafts
+  /// but not publish, and signing in with Google or Apple upgrades it in place
+  /// — so the UI locks what it cannot do rather than hiding that it exists.
+  final bool isGuest;
 
   /// What to show in the UI: the display name when there is one, else the
   /// username — the same fallback the API applies to `customer.name`.

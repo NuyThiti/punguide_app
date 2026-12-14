@@ -76,6 +76,76 @@ PlunoApiClient _client(
 }
 
 void main() {
+  test('a guest session stores its token and is flagged isGuest', () async {
+    final adapter = _FakeAdapter(<String, List<_Reply>>{
+      'POST /auth/guest': [
+        const _Reply(200, <String, dynamic>{
+          'accessToken': 'guest-token',
+          'expiresIn': '15m',
+          'user': <String, dynamic>{
+            'id': 'g1',
+            'username': 'guest.3f9a1c07b2de',
+            'name': null,
+            'email': null,
+            'avatarUrl': null,
+            'isGuest': true,
+          },
+        }),
+      ],
+      'GET /trips/mine': [const _Reply(200, <dynamic>[])],
+    });
+    final client = _client(adapter);
+    final api = PlunoApi(client);
+
+    final result = await api.auth.guest();
+    expect(result.user.isGuest, isTrue);
+    expect(result.user.username, 'guest.3f9a1c07b2de');
+    expect(client.tokenStore.accessToken, 'guest-token');
+
+    // No body and no Authorization header on the way out.
+    final request = adapter.requests.single;
+    expect(request.data, isNull);
+    expect(request.headers.containsKey('Authorization'), isFalse);
+
+    // A guest token authenticates every later call like any other.
+    await api.trips.mine();
+    expect(
+      adapter.requests.last.headers['Authorization'],
+      'Bearer guest-token',
+    );
+  });
+
+  test('a non-guest account parses isGuest as false when absent', () async {
+    final adapter = _FakeAdapter(<String, List<_Reply>>{
+      'POST /auth/login': [
+        const _Reply(200, <String, dynamic>{
+          'accessToken': 'token-1',
+          'expiresIn': '15m',
+          'user': <String, dynamic>{'id': 'u1', 'username': 'nichapa'},
+        }),
+      ],
+    });
+    final api = PlunoApi(_client(adapter));
+
+    final result =
+        await api.auth.login(username: 'nichapa', password: 'secret123');
+    expect(result.user.isGuest, isFalse);
+  });
+
+  test('a guest publish refusal is recognisable', () {
+    final failure = ApiException(
+      statusCode: 403,
+      messages: const ['กรุณาเข้าสู่ระบบด้วย Google หรือ Apple ก่อนโพสต์'],
+      error: 'GUEST_NOT_ALLOWED',
+    );
+    expect(failure.isGuestBlocked, isTrue);
+    expect(failure.isForbidden, isTrue);
+
+    // A plain 403 (remixing someone's private trip) must not look like one.
+    const other = ApiException(statusCode: 403, messages: ['ไม่มีสิทธิ์']);
+    expect(other.isGuestBlocked, isFalse);
+  });
+
   test('login stores the token and later calls carry it', () async {
     final adapter = _FakeAdapter(<String, List<_Reply>>{
       'POST /auth/login': [

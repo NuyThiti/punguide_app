@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pluno/core/config/feature_flags.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/router/app_router.dart';
 import 'package:pluno/core/theme/app_colors.dart';
@@ -74,7 +75,7 @@ void main() {
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Paigun'), findsOneWidget);
     // The create button is the unlabelled bump in the middle of the bar.
-    expect(find.text('Puntok'), findsOneWidget);
+    expect(find.text('Puntok'), kPuntokEnabled ? findsOneWidget : findsNothing);
     expect(find.text('Profile'), findsOneWidget);
     expect(find.text(_trips.first.title), findsOneWidget);
     expect(find.text('makitravels'), findsOneWidget);

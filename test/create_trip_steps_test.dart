@@ -85,6 +85,58 @@ Future<void> _setDestination(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Answers the type-ahead with a pick that carries a place id, and gives
+/// that id coordinates and a place to suggest around them.
+void _stubSuggestions() {
+  suggestions = [
+    PlaceSuggestion.fromJson(<String, dynamic>{
+      'description': 'ดานัง, เวียดนาม',
+      'mainText': 'ดานัง',
+      'secondaryText': 'เวียดนาม',
+      'externalRef': 'ChIJ-place-ref',
+    }),
+  ];
+  adapter.replies['GET /places/autocomplete'] = [
+    FakeReply(200, <dynamic>[
+      <String, dynamic>{
+        'description': 'ดานัง, เวียดนาม',
+        'mainText': 'ดานัง',
+        'secondaryText': 'เวียดนาม',
+        'externalRef': 'ChIJ-place-ref',
+      },
+    ]),
+  ];
+  adapter.replies['GET /places/details'] = [
+    FakeReply(200, <String, dynamic>{
+      'name': 'ดานัง',
+      'lat': 16.07,
+      'lng': 108.22,
+    }),
+  ];
+  adapter.replies['GET /places/suggest'] = [
+    FakeReply(200, <dynamic>[
+      <String, dynamic>{
+        'id': 'place-dragon',
+        'name': 'สะพานมังกร',
+        'category': 'attraction',
+        'lat': 16.06,
+        'lng': 108.23,
+      },
+    ]),
+  ];
+}
+
+/// Fills Destination from the type-ahead rather than free text, so the pick
+/// carries the place id the explorer needs.
+Future<void> _pickSuggestedDestination(WidgetTester tester) async {
+  await tester.tap(find.widgetWithText(TextFormField, 'Destination').first);
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byType(TextField), 'ดานัง');
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('เวียดนาม'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -389,13 +441,92 @@ void main() {
       expect(find.text('ยังไม่รู้จะไปไหน? สำรวจสถานที่แนะนำ'), findsOneWidget);
       expect(svgPaths(tester), contains('assets/icons/explore_compass.svg'));
 
-      // There is no trip yet, so the explorer cannot open on anything.
+      // A destination typed free-hand carries no place id, and nothing in
+      // the world matches it either, so there is no point to centre on.
       await tester.tap(find.text('สำรวจ'));
       await tester.pumpAndSettle();
       expect(
-        find.text('สร้างแผนก่อน แล้วจึงสำรวจสถานที่แนะนำได้'),
+        find.text('ยังหาพิกัดของจุดหมายนี้ไม่ได้ ลองเลือกจุดหมายอีกครั้ง'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a destination typed by hand is looked up by name',
+        (tester) async {
+      _stubSuggestions();
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      // Typed and accepted rather than tapped, so nothing carries a place id.
+      await _setDestination(tester);
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('สำรวจ'));
+      await tester.pumpAndSettle();
+
+      // The field's text went to the type-ahead, and its top hit gave the
+      // coordinates the sheet opened on.
+      expect(
+        adapter.requests
+            .firstWhere((r) => r.path == '/places/autocomplete')
+            .queryParameters['q'],
+        'ดานัง, เวียดนาม',
+      );
+      expect(find.text('แนะนำสถานที่'), findsOneWidget);
+      expect(find.text('สะพานมังกร'), findsOneWidget);
+    });
+
+    testWidgets('สำรวจ opens แนะนำสถานที่ around the destination',
+        (tester) async {
+      _stubSuggestions();
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await _pickSuggestedDestination(tester);
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('สำรวจ'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('แนะนำสถานที่'), findsOneWidget);
+      expect(find.text('สะพานมังกร'), findsOneWidget);
+      // The picker hands its choices back; it never writes a stop.
+      expect(find.text('ใช้สถานที่นี้'), findsOneWidget);
+      expect(find.text('ถัดไป'), findsNothing);
+
+      // Centred on the coordinates /places/details gave for the pick.
+      final suggest = adapter.requests
+          .firstWhere((r) => r.path == '/places/suggest')
+          .queryParameters;
+      expect(suggest['lat'], 16.07);
+      expect(suggest['lng'], 108.22);
+    });
+
+    testWidgets('a dismissed sheet leaves the earlier picks alone',
+        (tester) async {
+      _stubSuggestions();
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await _pickSuggestedDestination(tester);
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('สำรวจ'));
+      await tester.pumpAndSettle();
+      // Only the card's own button picks it, not the card body.
+      await tester.tap(find.text('เพิ่มแผน'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ใช้สถานที่นี้'));
+      await tester.pumpAndSettle();
+
+      // Reopened, the sheet shows the pick again, and backing out keeps it.
+      await tester.tap(find.text('สำรวจ'));
+      await tester.pumpAndSettle();
+      expect(find.text('จะส่งให้ AI จัดลงแผนให้'), findsOneWidget);
+      await tester.tap(find.text('ยกเลิก'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('สถานที่ที่เลือกไว้ 1 แห่ง'), findsOneWidget);
     });
   });
 
@@ -762,6 +893,39 @@ void main() {
       expect(keys.last, isNot(keys.first));
     });
 
+    testWidgets('places chosen in the sheet ride along as selectedPlaceIds',
+        (tester) async {
+      _stubSuggestions();
+      adapter.replies['POST /trips/plan/generate'] = [
+        FakeReply(200, planResponse()),
+      ];
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await _pickSuggestedDestination(tester);
+      // The ids only mean anything to the planner, so this is the AI half.
+      await tester.tap(find.text('AI จัดแผนให้'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('สำรวจ'));
+      await tester.pumpAndSettle();
+      // Only the card's own button picks it, not the card body.
+      await tester.tap(find.text('เพิ่มแผน'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ใช้สถานที่นี้'));
+      await tester.pumpAndSettle();
+
+      // Shown on the wizard, so a stray pick can be taken back off.
+      expect(find.text('สถานที่ที่เลือกไว้ 1 แห่ง'), findsOneWidget);
+
+      await tester.tap(find.text('สร้างแผน'));
+      await tester.pumpAndSettle();
+
+      final body = adapter.bodyOf('POST /trips/plan/generate')!;
+      expect(body['selectedPlaceIds'], ['place-dragon']);
+    });
+
     testWidgets('a spent quota says so instead of failing blankly',
         (tester) async {
       adapter.replies['POST /trips/plan/generate'] = [
@@ -803,6 +967,16 @@ void main() {
     testWidgets(
         'a picked suggestion asks the planner with its looked-up coordinates',
         (tester) async {
+      adapter.replies['GET /places/autocomplete'] = [
+        FakeReply(200, <dynamic>[
+          <String, dynamic>{
+            'description': 'ดานัง, เวียดนาม',
+            'mainText': 'ดานัง',
+            'secondaryText': 'เวียดนาม',
+            'externalRef': 'ChIJ-place-ref',
+          },
+        ]),
+      ];
       adapter.replies['GET /places/details'] = [
         const FakeReply(200, <String, dynamic>{
           'name': 'ดานัง',
@@ -831,6 +1005,16 @@ void main() {
 
     testWidgets('a failed lookup still asks the planner, by name only',
         (tester) async {
+      adapter.replies['GET /places/autocomplete'] = [
+        FakeReply(200, <dynamic>[
+          <String, dynamic>{
+            'description': 'ดานัง, เวียดนาม',
+            'mainText': 'ดานัง',
+            'secondaryText': 'เวียดนาม',
+            'externalRef': 'ChIJ-place-ref',
+          },
+        ]),
+      ];
       adapter.replies['GET /places/details'] = [
         const FakeReply(502, <String, dynamic>{'message': 'upstream'}),
       ];

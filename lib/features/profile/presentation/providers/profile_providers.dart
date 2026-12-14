@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/api/api_providers.dart';
+import '../../../../core/config/feature_flags.dart';
 import '../../../../core/api/pluno_api.dart';
 import '../../../../shared/models/feed_rows.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
@@ -88,7 +89,13 @@ final profileTabRowsProvider =
   return switch (ref.watch(profileTabProvider)) {
     // Everything the traveller owns. Albums are a view, not a kind, so
     // nothing is held back here.
-    ProfileTab.all => mine,
+    ProfileTab.all => kPuntokEnabled
+        ? mine
+        : mine.whenData(
+            (trips) => List<TripListItem>.unmodifiable(
+              trips.where((trip) => !trip.isClip),
+            ),
+          ),
     ProfileTab.content => mine.whenData(
         (trips) => List<TripListItem>.unmodifiable(
           trips.where((trip) => trip.type == TripType.content && !trip.isClip),

@@ -100,6 +100,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  /// Guest browsing. `POST /auth/guest` mints a throwaway account, so this
+  /// runs only on a deliberate tap — never on the restore path — and lands in
+  /// the same place a Google sign-in does.
+  Future<void> _continueAsGuest() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+
+    final router = GoRouter.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+
+    try {
+      await ref.read(authSessionProvider.notifier).signInAsGuest();
+    } on ApiException catch (failure) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            failure.isRateLimited
+                ? 'ลองบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่'
+                : failure.message,
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    _continue(router);
+  }
+
   /// The Apple path. Same shape as [_signInWithGoogle]: Apple authorizes,
   /// Firebase mints an ID token, the backend swaps it for a session.
   Future<void> _signInWithApple() async {
@@ -190,7 +222,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 28),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 21),
                     child: Column(
@@ -219,13 +251,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 15),
-                  // Google creates the account on first use, so signing up and
-                  // signing in are the same tap.
-                  _SignUpRow(
-                    onPressed: _isSubmitting ? null : _signInWithGoogle,
+                  const SizedBox(height: 11),
+                  // Guest browsing opens a real (throwaway) session, so it
+                  // goes through the API like the other two buttons rather
+                  // than just dismissing the screen.
+                  _GuestRow(
+                    onPressed: _isSubmitting ? null : _continueAsGuest,
                   ),
-                  const SizedBox(height: 50),
+                  const SizedBox(height: 25),
                 ],
               ),
             ),
@@ -339,8 +372,8 @@ class _AuthButton extends StatelessWidget {
   }
 }
 
-class _SignUpRow extends StatelessWidget {
-  const _SignUpRow({required this.onPressed});
+class _GuestRow extends StatelessWidget {
+  const _GuestRow({required this.onPressed});
 
   final VoidCallback? onPressed;
 
@@ -366,7 +399,7 @@ class _SignUpRow extends StatelessWidget {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           child: const Text(
-            'สมัครสมาชิก',
+            'เข้าชมแบบโหมด Guest',
             style: TextStyle(
               color: AppColors.brandOrange,
               fontSize: 13,

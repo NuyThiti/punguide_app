@@ -14,6 +14,7 @@ class AuthSession {
     this.avatarImage,
     this.name,
     this.userId,
+    this.isGuest = false,
   });
 
   /// The signed-in account as the API describes it.
@@ -28,6 +29,7 @@ class AuthSession {
         avatarImage: user.avatarUrl,
         name: user.name,
         userId: user.id,
+        isGuest: user.isGuest,
       );
 
   /// The stand-in account used by tests and by the offline guest path.
@@ -42,6 +44,11 @@ class AuthSession {
   /// What to print for this account: the name they set, or their username
   /// when they never did.
   final String displayName;
+
+  /// A throwaway account from `POST /auth/guest`: it may plan and save drafts,
+  /// but publishing is refused server-side with `GUEST_NOT_ALLOWED`. Signing
+  /// in with Google or Apple upgrades it in place.
+  final bool isGuest;
 
   /// The display name **as the account actually holds it** — null for an
   /// account that has never set one, which is every username registration
@@ -77,6 +84,7 @@ class AuthSession {
       avatarImage: '$url${separator}t=${DateTime.now().millisecondsSinceEpoch}',
       name: name,
       userId: userId,
+      isGuest: isGuest,
     );
   }
 
@@ -88,9 +96,10 @@ class AuthSession {
       other.email == email &&
       other.avatarImage == avatarImage &&
       other.name == name &&
-      other.userId == userId;
+      other.userId == userId &&
+      other.isGuest == isGuest;
 
   @override
   int get hashCode =>
-      Object.hash(displayName, handle, email, avatarImage, name, userId);
+      Object.hash(displayName, handle, email, avatarImage, name, userId, isGuest);
 }

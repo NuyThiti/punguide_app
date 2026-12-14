@@ -45,21 +45,67 @@ Future<bool> showSuggestPlacesSheet(
   return added ?? false;
 }
 
+/// The same browse step on its own, for a trip that does not exist yet.
+///
+/// The create wizard has no day to write to, so this hands the chosen places
+/// back instead of saving them: they go up as `selectedPlaceIds` and the
+/// planner builds the days around them. Returns null when the sheet was
+/// dismissed, so "cancelled" stays apart from "cleared the list".
+Future<List<Place>?> pickSuggestedPlaces(
+  BuildContext context, {
+  required double latitude,
+  required double longitude,
+  List<Place> initial = const <Place>[],
+}) {
+  return showModalBottomSheet<List<Place>>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+    ),
+    builder: (_) => SuggestPlacesSheet.picker(
+      latitude: latitude,
+      longitude: longitude,
+      initial: initial,
+    ),
+  );
+}
+
 class SuggestPlacesSheet extends ConsumerStatefulWidget {
   const SuggestPlacesSheet({
     super.key,
-    required this.tripId,
-    required this.dayId,
-    required this.dayNumber,
+    required String this.tripId,
+    required String this.dayId,
+    required int this.dayNumber,
     required this.latitude,
     required this.longitude,
-  });
+  })  : picking = false,
+        initial = const <Place>[];
 
-  final String tripId;
-  final String dayId;
-  final int dayNumber;
+  /// Browse and choose only: no trip, no day, nothing written.
+  const SuggestPlacesSheet.picker({
+    super.key,
+    required this.latitude,
+    required this.longitude,
+    this.initial = const <Place>[],
+  })  : picking = true,
+        tripId = null,
+        dayId = null,
+        dayNumber = null;
+
+  /// Null in [SuggestPlacesSheet.picker], where there is nothing to write to.
+  final String? tripId;
+  final String? dayId;
+  final int? dayNumber;
   final double latitude;
   final double longitude;
+
+  /// True when the sheet hands its picks back rather than saving them.
+  final bool picking;
+
+  /// What was already chosen, so reopening the sheet shows the ticks.
+  final List<Place> initial;
 
   @override
   ConsumerState<SuggestPlacesSheet> createState() => _SuggestPlacesSheetState();
@@ -81,6 +127,15 @@ class _SuggestPlacesSheetState extends ConsumerState<SuggestPlacesSheet> {
   String? _expandedId;
 
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final place in widget.initial) {
+      _picked.add(place);
+      _drafts[place.id] = _StopDraft.forPlace(place);
+    }
+  }
 
   @override
   void dispose() {
@@ -134,7 +189,7 @@ class _SuggestPlacesSheetState extends ConsumerState<SuggestPlacesSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _SheetHeader(onClose: () => Navigator.of(context).pop(false)),
+          _SheetHeader(onClose: _cancel),
           Expanded(
             child: _step == 0 ? _browseStep() : _detailsStep(),
           ),
@@ -147,17 +202,26 @@ class _SuggestPlacesSheetState extends ConsumerState<SuggestPlacesSheet> {
                 ? null
                 : () {
                     if (_step == 0) {
-                      Navigator.of(context).pop(false);
+                      _cancel();
                     } else {
                       setState(() => _step = 0);
                     }
                   },
-            rightLabel: _step == 0 ? 'ถัดไป' : 'เพิ่มลงแผน',
-            rightColor: _step == 0 ? _sheetOrange : _confirmBrown,
+            // The picker has no second step: its one button hands the picks
+            // back, so it reads as the end of the job rather than "next".
+            rightLabel: widget.picking
+                ? 'ใช้สถานที่นี้'
+                : _step == 0
+                    ? 'ถัดไป'
+                    : 'เพิ่มลงแผน',
+            rightColor:
+                !widget.picking && _step == 0 ? _sheetOrange : _confirmBrown,
             onRight: _picked.isEmpty || _saving
                 ? null
                 : () {
-                    if (_step == 0) {
+                    if (widget.picking) {
+                      Navigator.of(context).pop(List<Place>.of(_picked));
+                    } else if (_step == 0) {
                       setState(() => _step = 1);
                     } else {
                       _submit();
@@ -170,8 +234,20 @@ class _SuggestPlacesSheetState extends ConsumerState<SuggestPlacesSheet> {
     );
   }
 
+  /// Pops with the type the route was opened for: the picker route carries
+  /// a list, the day route a bool, and popping the wrong one throws.
+  void _cancel() {
+    final navigator = Navigator.of(context);
+    if (widget.picking) {
+      navigator.pop<List<Place>?>(null);
+    } else {
+      navigator.pop(false);
+    }
+  }
+
   String _barNote() {
     if (_picked.isEmpty) return 'ยังไม่ได้เลือกสถานที่';
+    if (widget.picking) return 'จะส่งให้ AI จัดลงแผนให้';
     if (_step == 0) return 'กด "ถัดไป" เพื่อใส่รายละเอียด';
     return 'สถานที่';
   }
@@ -267,7 +343,7 @@ class _SuggestPlacesSheetState extends ConsumerState<SuggestPlacesSheet> {
         Padding(
           padding: const EdgeInsets.only(top: 2),
           child: Text(
-            'เพิ่มลงวันที่ ${widget.dayNumber}',
+            'เพิ่มลงวันที่ ${widget.dayNumber ?? ''}',
             style: const TextStyle(
               color: AppColors.muted,
               fontSize: 12,
@@ -303,7 +379,7 @@ class _SuggestPlacesSheetState extends ConsumerState<SuggestPlacesSheet> {
       for (final place in _picked) {
         final draft = _drafts[place.id]!;
         await api.itinerary.addItem(
-          widget.dayId,
+          widget.dayId!,
           placeId: place.id,
           startTime: draft.time,
           category: draft.category,
@@ -313,7 +389,7 @@ class _SuggestPlacesSheetState extends ConsumerState<SuggestPlacesSheet> {
           calculateTravelSegments: false,
         );
       }
-      await api.itinerary.retryTravelSegments(widget.tripId);
+      await api.itinerary.retryTravelSegments(widget.tripId!);
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (failure) {
       _fail('เพิ่มสถานที่ไม่สำเร็จ: ${failure.message}');
