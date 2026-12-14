@@ -2,12 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../auth/presentation/providers/auth_providers.dart';
 import '../../location_access/presentation/providers/location_providers.dart';
 import '../../trip_style/presentation/providers/trip_style_providers.dart';
 
-/// The first route of every run: holds the logo up while the last session is
+/// The first route of every run: holds the splash artwork up while the last session is
 /// restored, then sends the traveller on through the launch sequence —
 ///
 /// 1. Login, when nobody is signed in;
@@ -65,14 +64,25 @@ class _LaunchScreenState extends ConsumerState<LaunchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The same artwork as Login, laid the same way — pinned to the top at
+    // full width over pure black — so the hand-off to Login is seamless. The
+    // art fades to #000000 at the bottom, so `fitWidth` leaves no seam at any
+    // aspect ratio where `cover` would crop the shapes.
     return Scaffold(
-      backgroundColor: AppColors.screen,
-      body: Center(
-        child: Image.asset(
-          'assets/images/app_logo.png',
-          width: 120,
-          height: 120,
-        ),
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Image.asset(
+              'assets/images/login_background.jpg',
+              fit: BoxFit.fitWidth,
+              alignment: Alignment.topCenter,
+            ),
+          ),
+        ],
       ),
     );
   }

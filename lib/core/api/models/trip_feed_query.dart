@@ -26,6 +26,7 @@ class TripFeedQuery {
     this.q,
     this.destination,
     this.type,
+    this.planModes = const <PlanMode>[],
     this.styles = const <TravelStyle>[],
     this.customStyles = const <String>[],
     this.constraints = const <TripConstraint>[],
@@ -65,6 +66,14 @@ class TripFeedQuery {
 
   /// Plan trips or photo posts. Absent returns both.
   final TripType? type;
+
+  /// How a plan came to be — the AI wizard, by hand, or remixed off someone
+  /// else's. Several are OR'd, like every other list here.
+  ///
+  /// Narrows harder than it looks: a plan made before the server grew this
+  /// column carries no `planMode` at all, so it matches none of the three.
+  /// Asking for one always returns fewer rows than asking for none.
+  final List<PlanMode> planModes;
 
   /// Chips that have an enum behind them.
   final List<TravelStyle> styles;
@@ -129,6 +138,7 @@ class TripFeedQuery {
         'q': _limited(_text(q), 200),
         'destination': _text(destination),
         'type': type?.wire,
+        'planMode': _joinWire(planModes.map((mode) => mode.wire)),
         'styles': _joinWire(styles.map((style) => style.wire)),
         'customStyles': _joinText(customStyles),
         'constraints': _joinWire(constraints.map((rule) => rule.wire)),
@@ -166,6 +176,7 @@ class TripFeedQuery {
         q: q,
         destination: destination,
         type: type,
+        planModes: planModes,
         styles: styles,
         customStyles: customStyles,
         constraints: constraints,

@@ -492,7 +492,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AppBottomNav), findsOneWidget);
-    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('โปรไฟล์'), findsOneWidget);
     // The tab was called "My Post" until the nav took the reference's wording.
     expect(find.text('My Post'), findsNothing);
   });

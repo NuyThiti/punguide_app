@@ -76,6 +76,10 @@ Map<String, dynamic> feedTripJson({
   String status = 'draft',
   int? placeCount,
 
+  /// `ai`, `manual` or `remixed`. Absent is a plan the server stored before
+  /// it grew the column — which is what most of these fixtures are.
+  String? planMode,
+
   /// "video" marks the row as a Puntok clip, which is how the live feed tells
   /// one apart — the type stays `content`.
   String? coverMediaType,
@@ -95,6 +99,7 @@ Map<String, dynamic> feedTripJson({
         if (longitude != null) 'longitude': longitude,
       },
     'status': status,
+    if (planMode != null) 'planMode': planMode,
     if (placeCount != null) 'placeCount': placeCount,
     'schedule': <String, dynamic>{
       if (durationDays != null) 'durationDays': durationDays,

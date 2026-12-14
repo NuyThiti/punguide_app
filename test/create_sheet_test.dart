@@ -17,6 +17,7 @@ import 'package:pluno/features/create_post/presentation/providers/photo_library_
 import 'package:pluno/features/create_post/presentation/providers/place_pin_providers.dart';
 import 'package:pluno/features/create_puntok/presentation/create_puntok_screen.dart';
 import 'package:pluno/features/home/presentation/home_screen.dart';
+import 'package:pluno/shared/widgets/app_bottom_nav.dart';
 import 'package:pluno/shared/widgets/create_sheet.dart';
 
 import 'support/fake_api.dart';
@@ -168,7 +169,7 @@ void main() {
     expect(find.text('PunGuide'), findsNothing);
   });
 
-  testWidgets('the ปันไกด์ card on Home opens the same sheet', (tester) async {
+  testWidgets('the create button on Home opens the same sheet', (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 852 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -191,7 +192,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('ปันไกด์'));
+    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
 
     expect(find.text('สร้างแพลนเอง'), findsOneWidget);
@@ -201,7 +202,7 @@ void main() {
   testWidgets('Puntok opens the clip creator', (tester) async {
     await _pumpHome(tester);
 
-    await tester.tap(find.text('ปันไกด์'));
+    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
     // "Puntok" is also a nav-bar label; the sheet's row is the later one.
     await tester.tap(find.text('Puntok').last);
@@ -221,7 +222,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.text('ปันไกด์'));
+    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
     await tester.tap(find.text('PunGuide'));
     await tester.pumpAndSettle();
@@ -259,7 +260,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.text('ปันไกด์'));
+    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
     await tester.tap(find.text('PunGuide'));
     await tester.pumpAndSettle();
@@ -297,7 +298,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.text('ปันไกด์'));
+    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
     await tester.tap(find.text('PunGuide'));
     await tester.pumpAndSettle();
@@ -343,7 +344,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.text('ปันไกด์'));
+    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
     await tester.tap(find.text('PunGuide'));
     await tester.pumpAndSettle();
@@ -379,7 +380,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.text('ปันไกด์'));
+    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
     await tester.tap(find.text('PunGuide'));
     await tester.pumpAndSettle();
@@ -410,7 +411,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.text('ปันไกด์'));
+    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
     await tester.tap(find.text('PunGuide'));
     await tester.pumpAndSettle();

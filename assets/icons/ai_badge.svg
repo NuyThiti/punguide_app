@@ -1,0 +1,12 @@
+<svg width="24" height="25" viewBox="0 0 24 25" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="24" height="25" rx="12" fill="url(#paint0_radial_3551_78786)"/>
+<path d="M8.29813 12.4836L9.56417 8.73396H10.3411L11.6071 12.4836L15.4053 13.7335V14.5005L11.6071 15.7504L10.3411 19.5H9.56417L8.29813 15.7504L4.5 14.5005V13.7335L8.29813 12.4836Z" fill-rule="evenodd" clip-rule="evenodd" fill="white"/>
+<path d="M15.4639 7.43054L16.1157 5.5H16.8927L17.5445 7.43054L19.5 8.07405V8.84105L17.5445 9.48456L16.8927 11.4151H16.1157L15.4639 9.48456L13.5084 8.84105V8.07405L15.4639 7.43054Z" fill-rule="evenodd" clip-rule="evenodd" fill="white"/>
+<defs>
+<radialGradient id="paint0_radial_3551_78786" cx="0" cy="0" r="1" gradientTransform="matrix(34.5 -28.125 27 35.9375 -4.5 25)" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFEB86"/>
+<stop offset="0.214314" stop-color="#39E6BE"/>
+<stop offset="0.703189" stop-color="#7C46FA"/>
+</radialGradient>
+</defs>
+</svg>

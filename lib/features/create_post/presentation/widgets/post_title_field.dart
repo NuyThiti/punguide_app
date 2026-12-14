@@ -987,7 +987,7 @@ class _TitleSuggestions extends StatelessWidget {
                 else
                   Opacity(
                     opacity: enabled ? 1 : 0.4,
-                    child: SvgPicture.asset('assets/icons/ai_sparkle.svg',
+                    child: SvgPicture.asset('assets/icons/ai_badge.svg',
                         width: 16, height: 16),
                   ),
                 const SizedBox(width: 6),

@@ -15,8 +15,8 @@ class DestinationCard extends StatelessWidget {
 
   /// A wide, shallow plate — the rail reads as a row of places, not a row of
   /// thumbnails, and two of them plus the edge of a third fill the frame.
-  static const double width = 167;
-  static const double height = 78;
+  static const double width = 154;
+  static const double height = 62;
 
   /// The gap between two plates, and the rail's own margin.
   static const double gap = 8;
@@ -29,7 +29,7 @@ class DestinationCard extends StatelessWidget {
         width: width,
         height: height,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -51,7 +51,7 @@ class DestinationCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(10),
                 child: Align(
                   alignment: Alignment.bottomLeft,
                   child: Text(
@@ -60,7 +60,7 @@ class DestinationCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 18,
+                      fontSize: 20,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

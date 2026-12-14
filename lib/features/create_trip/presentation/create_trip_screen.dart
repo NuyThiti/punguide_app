@@ -2447,7 +2447,7 @@ class _CreateModeSwitch extends StatelessWidget {
         children: [
           _ModeButton(
             label: 'AI จัดแผนให้',
-            icon: 'assets/icons/ai_sparkle.svg',
+            icon: 'assets/icons/ai_glyph.svg',
             selected: aiSelected,
             gradient: _aiGradient,
             onTap: () => onChanged(true),
@@ -2519,7 +2519,15 @@ class _ModeButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null && selected) ...[
-                SvgPicture.asset(icon!, width: 16, height: 16),
+                SvgPicture.asset(
+                  icon!,
+                  width: 16,
+                  height: 16,
+                  colorFilter: const ColorFilter.mode(
+                    Colors.white,
+                    BlendMode.srcIn,
+                  ),
+                ),
                 const SizedBox(width: 6),
               ],
               Flexible(
@@ -2596,9 +2604,13 @@ class _ThinkingState extends State<_Thinking> {
             ),
             child: Center(
               child: SvgPicture.asset(
-                'assets/icons/ai_sparkle.svg',
+                'assets/icons/ai_glyph.svg',
                 width: 32,
                 height: 32,
+                colorFilter: const ColorFilter.mode(
+                  Colors.white,
+                  BlendMode.srcIn,
+                ),
               ),
             ),
           ),

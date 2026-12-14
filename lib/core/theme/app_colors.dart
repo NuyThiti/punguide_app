@@ -33,6 +33,10 @@ class AppColors {
   static const navActive = Color(0xFFFF8569);
   static const navIconIdle = Color(0xFF2C2C2C);
   static const navLabelIdle = Color(0xFF777D79);
+  /// The violet end of the brand sweep — the crown of the create button, the
+  /// head of a lit label, and the foot of every nav glyph.
+  static const brandViolet = Color(0xFF7C46FA);
+
   static const createTop = Color(0xFFFF8569);
   static const createBottom = Color(0xFFFFB44F);
 
@@ -134,6 +138,32 @@ class AppColors {
   /// Home's row is warmer than the neutral grey everywhere else.
   static const homeChipFill = Color(0xFFF6F0E5);
   static const homeChipBorder = Color(0xFFE6D9B8);
+
+  /// Home's header, measured off the 2026-12-14 reference: a violet-to-coral
+  /// mesh the mock paints corner to corner. Flutter has no mesh gradient, so
+  /// it is drawn as a diagonal sweep with a pink wash laid over the opposite
+  /// diagonal — the four corners land within a few points of the artwork.
+  static const heroSweepStart = Color(0xFF210840);
+  static const heroSweepMid = Color(0xFF9343A9);
+  static const heroSweepEnd = Color(0xFFC05447);
+  static const heroWash = Color(0xFFD8699E);
+
+  /// The magnifier in Home's search field — terracotta rather than the brand
+  /// coral, which over white read as a smudge at this stroke weight.
+  static const heroSearchIcon = Color(0xFFD4866F);
+
+  /// "ดูทั้งหมด" on a section heading. The one green in the app: the mock
+  /// uses it to tell a link apart from the violet a button would wear.
+  static const seeAll = Color(0xFF84A206);
+
+  /// The band the ปันไกด์ยอดนิยม section sits on — a hair off white, so the
+  /// tab row's own white container reads as raised rather than painted on.
+  static const homeSectionBand = Color(0xFFF3F1EF);
+
+  /// The rim around a face on the Ai ครีเอเตอร์ rail: mint at the foot,
+  /// periwinkle at the head.
+  static const creatorRingStart = Color(0xFF6BD6BB);
+  static const creatorRingEnd = Color(0xFF7173D7);
 
   static const chipBorder = Color(0xFFE3E0DC);
   static const chipBorderActive = Color(0xFF2B2422);

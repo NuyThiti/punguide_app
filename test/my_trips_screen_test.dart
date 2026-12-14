@@ -242,7 +242,7 @@ void main() {
     final padding = list.padding! as EdgeInsets;
     expect(
       padding.bottom,
-      greaterThanOrEqualTo(AppBottomNav.bumpHeight + AppBottomNav.barHeight),
+      greaterThanOrEqualTo(AppBottomNav.humpHeight + AppBottomNav.barHeight),
     );
   });
 }

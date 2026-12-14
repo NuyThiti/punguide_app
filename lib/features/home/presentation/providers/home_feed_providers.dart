@@ -7,6 +7,8 @@ import '../../../../shared/models/feed_rows.dart';
 import '../../../paigun/domain/nearby_trip.dart';
 import '../../../paigun/presentation/providers/paigun_providers.dart';
 import '../../../safety/presentation/providers/safety_providers.dart';
+import '../../../create_trip/domain/plan_labels.dart';
+import '../../domain/creator.dart';
 import '../../domain/destination.dart';
 
 /// The public trip feed behind "Top PunGuide", plus the save toggle.
@@ -176,3 +178,67 @@ final homeBoardRowsProvider = Provider<AsyncValue<List<NearbyTrip>>>((ref) {
       .watch(visibleHomeFeedProvider)
       .whenData((trips) => decorateTrips(trips, saved: saved));
 });
+
+/// "Ai ครีเอเตอร์" derived from the feed, the way [topDestinationsProvider]
+/// is: no creators endpoint exists, so the rail is whoever the wall is made
+/// of, busiest first.
+///
+/// What the mock calls an Ai creator the API has no column for — there is no
+/// flag on an account saying a post was written with the assistant. These are
+/// the real people behind the rows, which is the closest thing the wire can
+/// answer with today.
+final topCreatorsProvider = Provider<List<Creator>>((ref) {
+  final trips = ref.watch(visibleHomeFeedProvider).valueOrNull;
+  if (trips == null || trips.isEmpty) return const <Creator>[];
+
+  final groups = <String, _CreatorGroup>{};
+  for (final trip in trips) {
+    final creator = trip.creator;
+    if (creator == null) continue;
+    final group = groups.putIfAbsent(
+      creator.id,
+      () => _CreatorGroup(creator),
+    );
+    group.count++;
+    group.coverImage ??= trip.coverImage?.urls.large;
+    for (final tag in trip.tags) {
+      final style = styleByLabel[tag];
+      if (style != null) group.styles[style] = (group.styles[style] ?? 0) + 1;
+    }
+  }
+
+  final ordered = groups.values.toList()
+    ..sort((a, b) {
+      final byCount = b.count.compareTo(a.count);
+      return byCount != 0 ? byCount : a.creator.name.compareTo(b.creator.name);
+    });
+
+  return ordered
+      .take(8)
+      .map((g) => Creator(
+            id: g.creator.id,
+            name: g.creator.name,
+            avatarUrl: g.creator.avatarUrl,
+            coverImage: g.coverImage,
+            style: g.topStyle,
+          ))
+      .toList(growable: false);
+});
+
+class _CreatorGroup {
+  _CreatorGroup(this.creator);
+
+  final TripCreator creator;
+  int count = 0;
+  String? coverImage;
+  final Map<TravelStyle, int> styles = <TravelStyle, int>{};
+
+  /// Their most-used style tag, or null when they have tagged nothing the app
+  /// has a name for.
+  TravelStyle? get topStyle {
+    if (styles.isEmpty) return null;
+    return styles.entries
+        .reduce((a, b) => b.value > a.value ? b : a)
+        .key;
+  }
+}

@@ -187,6 +187,7 @@ class TripListItem {
     this.distanceKm,
     this.linkedTrip,
     this.moderation,
+    this.planMode,
   });
 
   factory TripListItem.fromJson(Map<String, dynamic> json) {
@@ -227,6 +228,7 @@ class TripListItem {
       distanceKm: Json.number(json, 'distanceKm'),
       linkedTrip: LinkedTrip.maybeFromJson(json['linkedTrip']),
       moderation: Moderation.maybeFromJson(json['moderation']),
+      planMode: PlanMode.from(json['planMode']),
       createdAt: Json.timestamp(json, 'createdAt') ?? DateTime.now(),
       updatedAt: Json.timestamp(json, 'updatedAt') ?? DateTime.now(),
     );
@@ -300,6 +302,12 @@ class TripListItem {
   /// `GET /trips/:id`. Absent when the post links nothing **or** the viewer
   /// may not see that plan — either way there is no plan card to draw.
   final LinkedTrip? linkedTrip;
+
+  /// How the plan was made: the AI wizard, by hand, or remixed. Null on a
+  /// post, and on any plan the server stored before it grew the column — so
+  /// null is "unknown", never "made by hand".
+  final PlanMode? planMode;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -332,9 +340,12 @@ class TripListItem {
         saveCount: saved == isSaved
             ? saveCount
             : math.max(0, saveCount + (saved ? 1 : -1)),
+        commentCount: commentCount,
         creator: creator,
         distanceKm: distanceKm,
         linkedTrip: linkedTrip,
+        moderation: moderation,
+        planMode: planMode,
         createdAt: createdAt,
         updatedAt: updatedAt,
       );

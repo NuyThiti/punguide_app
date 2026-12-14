@@ -393,15 +393,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // สร้างด้วยตัวเอง is the opening choice, so no sparkle yet.
-      expect(svgPaths(tester), isNot(contains('assets/icons/ai_sparkle.svg')));
+      expect(svgPaths(tester), isNot(contains('assets/icons/ai_glyph.svg')));
 
       await tester.tap(find.text('AI จัดแผนให้'));
       await tester.pumpAndSettle();
-      expect(svgPaths(tester), contains('assets/icons/ai_sparkle.svg'));
+      expect(svgPaths(tester), contains('assets/icons/ai_glyph.svg'));
 
       await tester.tap(find.text('สร้างด้วยตัวเอง'));
       await tester.pumpAndSettle();
-      expect(svgPaths(tester), isNot(contains('assets/icons/ai_sparkle.svg')));
+      expect(svgPaths(tester), isNot(contains('assets/icons/ai_glyph.svg')));
     });
 
     testWidgets('the chosen AI pill is actually filled', (tester) async {

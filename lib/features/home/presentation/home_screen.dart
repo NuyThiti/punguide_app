@@ -14,11 +14,14 @@ import '../../safety/presentation/safety_actions.dart';
 import '../../trips/presentation/providers/trip_like_providers.dart';
 import '../../trips/presentation/trip_like_action.dart';
 import 'providers/home_feed_providers.dart';
+import '../../paigun/presentation/providers/paigun_providers.dart';
+import 'widgets/creator_card.dart';
 import 'widgets/destination_card.dart';
 import 'widgets/home_assistant_fab.dart';
 import 'widgets/home_filter_bar.dart';
 import 'widgets/home_hero.dart';
 import 'widgets/pun_guide_grid.dart';
+import 'widgets/pun_guide_tabs.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key, this.activeRoute = AppRoute.home});
@@ -32,29 +35,26 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _categoryIndex = 0;
 
-  /// The category row, in the order the reference prints it. The first three
-  /// pick which *sections* are on screen; the last two narrow the wall to one
-  /// kind of trip, the way the ไปกัน chips do.
+  /// Which face of the ปันไกด์ยอดนิยม wall is up. The category chips pick
+  /// *sections*; this picks what the wall under the last of them holds.
+  PunGuideTab _tab = PunGuideTab.guideBook;
+
+  /// The category row, in the order the reference prints it. Each one past
+  /// "All" leaves a single section standing.
   static const _categories = <String>[
     'All',
-    'Top Destination',
-    'Top PunGuide',
-    'คู่มือ',
-    'แผนทริป',
+    'จุดหมายยอดนิยม',
+    'Ai ครีเอเตอร์',
+    'ปันไกด์ยอดนิยม',
   ];
 
-  /// What the chip in force narrows the wall to, or null when it narrows
-  /// nothing.
-  TripType? get _typeFilter => switch (_categoryIndex) {
-        3 => TripType.content,
-        4 => TripType.planTrip,
-        _ => null,
-      };
-
-  static const _heroImage = 'assets/images/home_hero.jpg';
-
   /// Gap between the hero and the filter bar inside the list.
-  static const _filterGap = 18.0;
+  static const _filterGap = 12.0;
+
+  /// The run above a section heading, and the one under it. A heading belongs
+  /// to what follows it, so the air above is the larger of the two.
+  static const _sectionGap = 20.0;
+  static const _headingGap = 8.0;
 
   final _scroll = ScrollController();
   final _heroKey = GlobalKey();
@@ -111,11 +111,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final feed = ref.watch(visibleHomeFeedProvider);
     final destinations = ref.watch(topDestinationsProvider);
-    final session = ref.watch(authSessionProvider);
-    // The destination rail is the answer to "where", so it stands down as
-    // soon as a chip asks something else of the wall.
+    final creators = ref.watch(topCreatorsProvider);
+    // The same origin the ไปกัน board measures from, so the address under
+    // Home's greeting and the one over that board can never disagree.
+    final origin = ref.watch(paigunOriginProvider);
+    // Each chip past "All" leaves one section standing.
     final showDestinations = _categoryIndex == 0 || _categoryIndex == 1;
-    final showPunGuide = _categoryIndex != 1;
+    final showCreators = _categoryIndex == 0 || _categoryIndex == 2;
+    final showPunGuide = _categoryIndex == 0 || _categoryIndex == 3;
 
     return AppFrame(
       background: AppColors.screen,
@@ -126,29 +129,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             onRefresh: () => ref.read(homeFeedProvider.notifier).refresh(),
             child: ListView(
               controller: _scroll,
-              padding:
-                  EdgeInsets.only(bottom: AppBottomNav.heightOf(context) + 16),
+              // The ปันไกด์ band runs to the foot of the list, so it owns the
+              // room the nav bar needs rather than leaving white under it.
+              padding: EdgeInsets.zero,
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
               ),
               children: [
                 HomeHero(
                   key: _heroKey,
-                  coverImage: _heroImage,
-                  avatarImage: session?.avatarImage,
-                  onProfile: () => context.goNamed(AppRoute.profile.name),
-                  onPaigun: () => context.goNamed(AppRoute.paigun.name),
-                  onPunGuide: _openCreate,
+                  address: origin.address,
+                  onLocation: () =>
+                      context.goNamed(AppRoute.locationPicker.name),
+                  onSearch: _openSearch,
+                  onNotifications: _openNotifications,
                 ),
                 const SizedBox(height: _filterGap),
                 _filterBar(),
                 if (showDestinations && destinations.isNotEmpty) ...[
-                  const SizedBox(height: 22),
+                  const SizedBox(height: _sectionGap),
                   HomeSectionHeader(
-                    title: 'Top Destination',
+                    title: 'จุดหมายยอดนิยม',
                     onSeeAll: _openSearch,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: _headingGap),
                   SizedBox(
                     height: DestinationCard.height,
                     child: ListView.separated(
@@ -167,31 +171,74 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                 ],
-                if (showPunGuide) ...[
-                  const SizedBox(height: 24),
+                if (showCreators && creators.isNotEmpty) ...[
+                  const SizedBox(height: _sectionGap),
                   HomeSectionHeader(
-                    // The wall is headed by whatever the chip asked for, so
-                    // the two never contradict each other: a wall narrowed to
-                    // guides is not "Top PunGuide".
-                    title: _typeFilter == null
-                        ? 'Top PunGuide'
-                        : _categories[_categoryIndex],
+                    title: 'Ai ครีเอเตอร์',
                     onSeeAll: _openSearch,
                   ),
-                  const SizedBox(height: 12),
-                  feed.when(
-                    data: _buildPunGuideGrid,
-                    loading: () => const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 48),
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                    error: (error, _) => _ErrorState(
-                      error: error,
-                      onRetry: () =>
-                          ref.read(homeFeedProvider.notifier).refresh(),
+                  const SizedBox(height: _headingGap),
+                  SizedBox(
+                    height: CreatorCard.height,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: DestinationCard.gap,
+                      ),
+                      itemCount: creators.length,
+                      separatorBuilder: (_, __) =>
+                          const SizedBox(width: DestinationCard.gap),
+                      itemBuilder: (context, index) => CreatorCard(
+                        creator: creators[index],
+                        onTap: () => context.pushNamed(
+                          AppRoute.userProfile.name,
+                          params: {'userId': creators[index].id},
+                        ),
+                      ),
                     ),
                   ),
                 ],
+                if (showPunGuide) ...[
+                  const SizedBox(height: _sectionGap),
+                  HomeSectionHeader(
+                    title: 'ปันไกด์ยอดนิยม',
+                    onSeeAll: _openSearch,
+                  ),
+                  const SizedBox(height: 10),
+                  // The tab row and the wall share a band a hair off white,
+                  // so the two read as one block rather than as a control
+                  // floating over the feed.
+                  Container(
+                    color: AppColors.homeSectionBand,
+                    padding: EdgeInsets.only(
+                      top: 12,
+                      bottom: AppBottomNav.heightOf(context) + 16,
+                    ),
+                    child: Column(
+                      children: [
+                        PunGuideTabs(
+                          active: _tab,
+                          onSelected: (tab) => setState(() => _tab = tab),
+                        ),
+                        const SizedBox(height: 14),
+                        feed.when(
+                          data: _buildPunGuideGrid,
+                          loading: () => const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 48),
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
+                          error: (error, _) => _ErrorState(
+                            error: error,
+                            onRetry: () =>
+                                ref.read(homeFeedProvider.notifier).refresh(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else
+                  SizedBox(height: AppBottomNav.heightOf(context) + 16),
               ],
             ),
           ),
@@ -239,6 +286,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  /// There is no notifications screen yet, and no endpoint behind one. The
+  /// bell is in the design, so it is on the header — saying plainly that it
+  /// has nothing to show beats a button that swallows the tap.
+  void _openNotifications() => _showMessage('ยังไม่มีการแจ้งเตือน');
+
   /// Pushed, not swapped: the conversation is a detour off the feed, and
   /// backing out of it should land where the traveller left.
   void _openAssistant() => context.pushNamed(AppRoute.aiChat.name);
@@ -249,7 +301,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       categories: _categories,
       activeIndex: _categoryIndex,
       onSelected: (index) => setState(() => _categoryIndex = index),
-      onSearch: _openSearch,
     );
   }
 
@@ -273,22 +324,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildPunGuideGrid(List<TripListItem> rows) {
-    final items = switch (_typeFilter) {
-      final type? =>
-        rows.where((trip) => trip.type == type).toList(growable: false),
-      null => rows,
-    };
+    final items = rows.where(_tab.matches).toList(growable: false);
     if (items.isEmpty) {
-      // An empty wall under a type chip is a filter result, not an empty
-      // app: saying "ปันไกด์ทริปแรก" there would be wrong twice over.
-      return _typeFilter == null
+      // An empty wall under a tab is a filter result, not an empty app:
+      // saying "ปันไกด์ทริปแรก" there would be wrong twice over.
+      return rows.isEmpty
           ? const _EmptyState(
               title: 'ยังไม่มีทริป',
               subtitle: 'เริ่มปันไกด์ทริปแรกของคุณได้เลย',
             )
           : _EmptyState(
-              title: 'ยังไม่มี${_categories[_categoryIndex]}',
-              subtitle: 'ลองดูหมวดอื่น หรือกลับมาใหม่ภายหลัง',
+              title: 'ยังไม่มี${_tab.label}',
+              subtitle: 'ลองดูแท็บอื่น หรือกลับมาใหม่ภายหลัง',
             );
     }
 

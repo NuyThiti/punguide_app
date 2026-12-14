@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pluno/core/config/feature_flags.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/router/app_router.dart';
 import 'package:pluno/core/theme/app_colors.dart';
@@ -11,6 +10,7 @@ import 'package:pluno/features/home/presentation/home_screen.dart';
 import 'package:pluno/features/home/presentation/widgets/home_assistant_fab.dart';
 import 'package:pluno/features/home/presentation/widgets/destination_card.dart';
 import 'package:pluno/features/home/presentation/widgets/home_filter_bar.dart';
+import 'package:pluno/features/home/presentation/widgets/pun_guide_tabs.dart';
 import 'package:pluno/shared/widgets/app_bottom_nav.dart';
 
 import 'support/home_feed_fixtures.dart';
@@ -61,24 +61,32 @@ void main() {
     await tester.pumpWidget(_harness(_trips));
     await tester.pumpAndSettle();
 
-    // The hero's own "PunGuide" title bar was retired when the nav bar took
-    // over the profile entry (36e0aa8); the greeting is the hero's first line
-    // now.
-    expect(find.text('วันนี้อยากไปหรือปัน ?'), findsOneWidget);
+    // The hero asks the question now; the two white entry cards it used to
+    // carry went with the redesign, so ไปกัน and ปันไกด์ are the nav's alone.
+    expect(find.text('อยากไปไหน บอกเรามาเลย'), findsOneWidget);
     expect(find.text('ไปกัน'), findsOneWidget);
     expect(find.text('ปันไกด์'), findsOneWidget);
-    // Each is both a filter chip and a section heading. "Top PunGuide" also
-    // rides on the cards themselves as a badge, so the count depends on the
-    // feed — what matters here is that the chip and the heading are both up.
-    expect(find.text('Top Destination'), findsNWidgets(2));
-    expect(find.text('Top PunGuide'), findsAtLeastNWidgets(2));
-    expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Paigun'), findsOneWidget);
-    // The create button is the unlabelled bump in the middle of the bar.
-    expect(find.text('Puntok'), kPuntokEnabled ? findsOneWidget : findsNothing);
-    expect(find.text('Profile'), findsOneWidget);
+    // Each is both a category chip and a section heading.
+    expect(find.text('จุดหมายยอดนิยม'), findsNWidgets(2));
+    expect(find.text('Ai ครีเอเตอร์'), findsNWidgets(2));
+    // Only the heading: the fourth chip is past the end of the scrolling row
+    // at this width, so it is not built until the row is dragged.
+    expect(find.text('ปันไกด์ยอดนิยม'), findsOneWidget);
+    Finder inNav(String label) => find.descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.text(label),
+        );
+    expect(inNav('หน้าหลัก'), findsOneWidget);
+    expect(inNav('ไปกัน'), findsOneWidget);
+    // The fourth slot is ปันไกด์ whether or not Puntok is behind it.
+    expect(inNav('ปันไกด์'), findsOneWidget);
+    expect(inNav('โปรไฟล์'), findsOneWidget);
+    // Both rows are plans, so the wall is empty until the plans tab is up.
+    await _showPlans(tester);
     expect(find.text(_trips.first.title), findsOneWidget);
-    expect(find.text('makitravels'), findsOneWidget);
+    // Once on the card, and once more on the Ai ครีเอเตอร์ rail, which is
+    // built from the same creators the rows carry.
+    expect(find.text('makitravels'), findsNWidgets(2));
   });
 
   testWidgets('the destination rail is derived from the feed', (tester) async {
@@ -116,6 +124,7 @@ void main() {
       ]),
     );
     await tester.pumpAndSettle();
+    await _showPlans(tester);
 
     expect(find.text('ทริปที่ยังไม่มีข้อมูลครบ'), findsOneWidget);
     expect(find.text('ผู้ใช้ที่ถูกลบ'), findsOneWidget);
@@ -136,7 +145,7 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -600));
     await tester.pumpAndSettle();
 
-    expect(find.text('Top PunGuide'), findsWidgets);
+    expect(find.text('ปันไกด์ยอดนิยม'), findsWidgets);
   });
 
   testWidgets('a two-line trip title still fits its grid tile', (tester) async {
@@ -152,6 +161,7 @@ void main() {
       ]),
     );
     await tester.pumpAndSettle();
+    await _showPlans(tester);
     await tester.drag(find.byType(ListView).first, const Offset(0, -600));
     await tester.pumpAndSettle();
 
@@ -171,7 +181,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // At rest there is one bar, sitting below the hero.
-    expect(find.text('Top Destination'), findsNWidgets(2));
+    expect(find.text('จุดหมายยอดนิยม'), findsNWidgets(2));
 
     await tester.drag(find.byType(ListView).first, const Offset(0, -600));
     await tester.pumpAndSettle();
@@ -188,7 +198,7 @@ void main() {
     expect(tester.getTopLeft(chips), pinned);
   });
 
-  testWidgets('a type chip narrows the wall and stands the rail down',
+  testWidgets('the tabs narrow the wall; a chip stands the rails down',
       (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 852 * 3);
     tester.view.devicePixelRatio = 3;
@@ -199,23 +209,49 @@ void main() {
       TripListItem.fromJson(
         feedTripJson(id: 'guide', title: 'คู่มือเยาวราช', type: 'content'),
       ),
+      TripListItem.fromJson(
+        feedTripJson(id: 'wizard', title: 'แผนจากวิซาร์ด', planMode: 'ai'),
+      ),
     ]));
     await tester.pumpAndSettle();
 
-    expect(find.text('แผนสามวัน'), findsOneWidget);
+    // ไกด์บุ๊ก is the tab the design opens on, so a plan is behind แผนทริป
+    // rather than on the wall.
     expect(find.text('คู่มือเยาวราช'), findsOneWidget);
+    expect(find.text('แผนสามวัน'), findsNothing);
 
-    // The chip row scrolls, so the type chips are off-screen at rest. Find
-    // the chip inside the bar — "คู่มือ" is also what a guide's own card says.
-    final chip = find.descendant(
-      of: find.byType(HomeFilterBar),
-      matching: find.text('คู่มือ'),
-    );
+    // แผนทริป takes the plans the wizard did not make. The fixture carries
+    // no planMode at all, which is what a row stored before the column
+    // existed looks like.
+    await _showPlans(tester);
+    expect(find.text('แผนสามวัน'), findsOneWidget);
+    expect(find.text('คู่มือเยาวราช'), findsNothing);
+    expect(find.text('แผนจากวิซาร์ด'), findsNothing);
+
+    // Ai แผนทริป is `planMode: ai`, and nothing else: the two plan tabs are
+    // a cut of the wall, not two copies of it.
+    await _tapTab(tester, 'Ai แผนทริป');
+    expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
+    expect(find.text('แผนสามวัน'), findsNothing);
+
+    // The last category chip leaves the ปันไกด์ section standing alone — the
+    // rails above it are the answers to other questions. It starts past the
+    // end of the scrolling row, so the row is dragged to reach it.
+    // Scrolling to the tabs pinned a second copy of the bar over the feed,
+    // so the one on screen is the last: that is the copy to drive.
+    final chip = find
+        .descendant(
+          of: find.byType(HomeFilterBar),
+          matching: find.text('ปันไกด์ยอดนิยม'),
+        )
+        .last;
     await tester.drag(
-      find.descendant(
-        of: find.byType(HomeFilterBar),
-        matching: find.byType(ListView),
-      ),
+      find
+          .descendant(
+            of: find.byType(HomeFilterBar),
+            matching: find.byType(ListView),
+          )
+          .last,
       const Offset(-240, 0),
       warnIfMissed: false,
     );
@@ -224,32 +260,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(chip);
     await tester.pumpAndSettle();
-
-    // Only guides are left, and the destination rail — the answer to
-    // "where" — has stood down.
-    expect(find.text('คู่มือเยาวราช'), findsOneWidget);
-    expect(find.text('แผนสามวัน'), findsNothing);
     expect(find.byType(DestinationCard), findsNothing);
-    // And the wall is headed by what was asked for, not by "Top PunGuide".
     expect(
       find.descendant(
         of: find.byType(HomeSectionHeader),
-        matching: find.text('คู่มือ'),
-      ),
-      findsOneWidget,
-    );
-    // "Top PunGuide" survives as a chip and as a card badge, but not as the
-    // heading over a wall it no longer describes.
-    expect(
-      find.descendant(
-        of: find.byType(HomeSectionHeader),
-        matching: find.text('Top PunGuide'),
+        matching: find.text('จุดหมายยอดนิยม'),
       ),
       findsNothing,
     );
   });
 
-  testWidgets('the nav says Create under the button and Profile at the end',
+  testWidgets('the nav says สร้างทริป under the button and โปรไฟล์ at the end',
       (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 852 * 3);
     tester.view.devicePixelRatio = 3;
@@ -258,16 +279,16 @@ void main() {
     await tester.pumpWidget(_harness(_trips));
     await tester.pumpAndSettle();
 
-    expect(find.text('Create'), findsOneWidget);
-    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('สร้างทริป'), findsOneWidget);
+    expect(find.text('โปรไฟล์'), findsOneWidget);
 
     // The button must not sit on top of its own label.
-    final fab = tester.getRect(find.byIcon(Icons.add));
-    final label = tester.getRect(find.text('Create'));
+    final fab = tester.getRect(find.byKey(AppBottomNav.createButtonKey));
+    final label = tester.getRect(find.text('สร้างทริป'));
     expect(fab.bottom, lessThanOrEqualTo(label.top));
   });
 
-  testWidgets('the lit tab is coral; the rest are grey words over dark glyphs',
+  testWidgets('the lit tab is coral and carries the dot; the rest are grey',
       (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 852 * 3);
     tester.view.devicePixelRatio = 3;
@@ -276,17 +297,31 @@ void main() {
     await tester.pumpWidget(_harness(_trips));
     await tester.pumpAndSettle();
 
-    Color? labelColour(String text) =>
-        tester.widget<Text>(find.text(text)).style?.color;
+    Color? labelColour(String text) => tester
+        .widget<Text>(find.descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.text(text),
+        ))
+        .style
+        ?.color;
 
-    expect(labelColour('Home'), AppColors.navActive);
-    // Idle words are grey — and lighter than the glyphs above them, which is
-    // what stops the row reading as disabled.
-    expect(labelColour('Paigun'), AppColors.navLabelIdle);
-    expect(labelColour('Profile'), AppColors.navLabelIdle);
-    expect(labelColour('Create'), AppColors.navLabelIdle);
-    expect(AppColors.navLabelIdle.computeLuminance(),
-        greaterThan(AppColors.navIconIdle.computeLuminance()));
+    expect(labelColour('หน้าหลัก'), AppColors.navActive);
+    expect(labelColour('ไปกัน'), AppColors.navLabelIdle);
+    expect(labelColour('ปันไกด์'), AppColors.navLabelIdle);
+    expect(labelColour('โปรไฟล์'), AppColors.navLabelIdle);
+    expect(labelColour('สร้างทริป'), AppColors.navLabelIdle);
+
+    // Exactly one tab wears the mark, and the glyphs under the idle words are
+    // the same artwork held back rather than a flat grey.
+    final opacities = tester
+        .widgetList<Opacity>(find.descendant(
+          of: find.byType(AppBottomNav),
+          matching: find.byType(Opacity),
+        ))
+        .map((o) => o.opacity)
+        .toList();
+    expect(opacities.where((o) => o == 1), hasLength(1));
+    expect(opacities.where((o) => o == 0.6), hasLength(3));
   });
 
   testWidgets('the assistant button floats clear of the nav bar',
@@ -351,7 +386,9 @@ void main() {
       _harness([feedTrip(id: 'near', distanceKm: 2.3)]),
     );
     await tester.pumpAndSettle();
+    await _showPlans(tester);
 
+    expect(find.text(feedTrip(id: 'near').title), findsOneWidget);
     expect(find.textContaining('Km'), findsNothing);
   });
 
@@ -379,6 +416,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await _showPlans(tester);
 
     // A clip has no days, no budget and no places, and its cover is a video —
     // the Puntok tab reads those with its own request.
@@ -396,8 +434,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('ยังไม่มีทริป'), findsOneWidget);
-    // With no trips there is nothing to derive a destination rail from.
-    expect(find.text('Top Destination'), findsOneWidget);
+    // With no trips there is nothing to derive a destination rail from, so
+    // the words survive as a chip and nothing else.
+    expect(find.text('จุดหมายยอดนิยม'), findsOneWidget);
+    expect(find.text('Ai ครีเอเตอร์'), findsOneWidget);
   });
 }
 
@@ -406,3 +446,20 @@ void _phone(WidgetTester tester) {
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
 }
+
+/// Brings the ปันไกด์ tab row into view and taps one of its tabs.
+///
+/// The wall opens on ไกด์บุ๊ก, which is what the design asks for — every test
+/// that wants a plan on screen has to say so.
+Future<void> _tapTab(WidgetTester tester, String label) async {
+  final tab = find.descendant(
+    of: find.byType(PunGuideTabs),
+    matching: find.text(label),
+  );
+  await tester.ensureVisible(tab);
+  await tester.pumpAndSettle();
+  await tester.tap(tab);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _showPlans(WidgetTester tester) => _tapTab(tester, 'แผนทริป');

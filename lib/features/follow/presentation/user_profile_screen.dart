@@ -8,7 +8,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../shared/formatting/compact_count.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/app_frame.dart';
-import '../../../shared/widgets/cover_image.dart';
 import '../../home/presentation/providers/home_feed_providers.dart';
 import '../../home/presentation/widgets/pun_guide_grid.dart';
 import '../../profile/presentation/profile_screen.dart' show profileCoverImage;
@@ -253,11 +252,11 @@ class _UserHero extends ConsumerWidget {
       borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
       child: Stack(
         children: [
-          const Positioned.fill(
-            child: CoverImage(source: profileCoverImage, fit: BoxFit.cover),
-          ),
           Positioned.fill(
-            child: ColoredBox(color: Colors.black.withValues(alpha: 0.78)),
+            child: ProfileHeroBackdrop(
+              coverImage: profileCoverImage,
+              avatarImage: avatar,
+            ),
           ),
           Padding(
             padding: EdgeInsets.fromLTRB(
@@ -269,33 +268,15 @@ class _UserHero extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: ProfileHero.avatarSize,
-                  height: ProfileHero.avatarSize,
-                  clipBehavior: Clip.antiAlias,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 3),
-                  ),
-                  child: avatar != null && avatar.isNotEmpty
-                      ? CoverImage(source: avatar, fit: BoxFit.cover)
-                      : const Icon(Icons.person, color: Colors.white, size: 40),
-                ),
-                const SizedBox(height: 10),
+                ProfileHeroAvatar(avatarImage: avatar),
+                const SizedBox(height: 12),
                 Text(
                   profile.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 19,
-                    height: 1.2,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: profileNameStyle,
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -304,11 +285,7 @@ class _UserHero extends ConsumerWidget {
                         '@${profile.username}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.62),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
+                        style: profileHandleStyle,
                       ),
                     ),
                     if (profile.followsYou && !profile.isMe) ...[
@@ -317,7 +294,7 @@ class _UserHero extends ConsumerWidget {
                     ],
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 ProfileCountsRow(
                   counts: [
                     // Remix and Like are sums over this account's own trips,
@@ -346,7 +323,7 @@ class _UserHero extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 // Blocked: no follow button — the banner below says why.
                 if (!profile.isMe && _blocked(ref, profile))
                   const SizedBox.shrink()

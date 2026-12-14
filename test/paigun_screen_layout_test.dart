@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pluno/core/router/app_router.dart';
+import 'package:pluno/shared/widgets/app_bottom_nav.dart';
 import 'package:pluno/features/paigun/presentation/paigun_screen.dart';
 import 'package:pluno/features/paigun/presentation/widgets/paigun_card.dart';
 import 'package:pluno/features/paigun/presentation/widgets/paigun_filter_bar.dart';
@@ -134,7 +135,9 @@ void main() {
     await tester.pumpWidget(_harness(feedAdapter(_rows)));
     await tester.pumpAndSettle();
 
-    expect(find.text('ไปกัน'), findsOneWidget);
+    // Twice: the page's own title, and the nav tab that is lit while the
+    // traveller is on this board.
+    expect(find.text('ไปกัน'), findsNWidgets(2));
     // One line for the origin now — the caption above it said nothing the pin
     // did not already say — and the search box under it.
     expect(find.text('เขตพระนคร, กรุงเทพ 10200'), findsOneWidget);
@@ -147,7 +150,13 @@ void main() {
       expect(_chip(label), findsOneWidget, reason: label);
     }
     expect(find.byIcon(Icons.tune), findsOneWidget);
-    expect(find.text('Paigun'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBottomNav),
+        matching: find.text('ไปกัน'),
+      ),
+      findsOneWidget,
+    );
     // The fourth chip sits past the fold of a scrolling row — asserted last,
     // because reaching it carries ตัวกรอง off the other end.
     await _revealChip(tester, 'Top PunGuide');

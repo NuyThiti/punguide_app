@@ -152,7 +152,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(container.read(tripFilterProvider).isEmpty, isTrue);
-      expect(find.text('ไปกัน'), findsOneWidget);
+      // The board's own title, plus the nav tab that is lit on it.
+      expect(find.text('ไปกัน'), findsNWidgets(2));
     });
 
     testWidgets('ตกลง applies the answers and the type chip together',
@@ -173,7 +174,8 @@ void main() {
       expect(applied.radiusKm, 10);
       expect(container.read(paigunFilterProvider), PaigunFilter.guide);
       // And it lands back on the board, which now says two questions narrow it.
-      expect(find.text('ไปกัน'), findsOneWidget);
+      // The board's own title, plus the nav tab that is lit on it.
+      expect(find.text('ไปกัน'), findsNWidgets(2));
       expect(find.text('2'), findsOneWidget);
     });
 
