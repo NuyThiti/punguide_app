@@ -103,6 +103,20 @@ Future<void> _addLocationWhenAsked(WidgetTester tester) async {
   await tester.tap(find.text('วัดพระแก้ว'));
 }
 
+/// Stands in for the plan wizard: this file is testing where the nav sends
+/// the traveller, not what CreateTripScreen draws once it arrives.
+const _createTripMarker = 'create-trip-page';
+
+/// The ปันไกด์ slot, told apart from the 'ปันไกด์ยอดนิยม' heading and chip
+/// on the wall behind it.
+Future<void> _tapPunGuide(WidgetTester tester) async {
+  await tester.tap(find.descendant(
+    of: find.byType(AppBottomNav),
+    matching: find.text('ปันไกด์'),
+  ));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _pumpIntoComposer(WidgetTester tester) async {
   for (var i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));
@@ -169,34 +183,32 @@ void main() {
     expect(find.text('PunGuide'), findsNothing);
   });
 
-  testWidgets('the create button on Home opens the same sheet', (tester) async {
-    tester.view.physicalSize = const Size(393 * 3, 852 * 3);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: homeOverrides([feedTrip(id: 'lpq')]),
-        child: MaterialApp.router(
-          routerConfig: GoRouter(
-            routes: [
-              GoRoute(
-                path: '/',
-                name: AppRoute.home.name,
-                builder: (_, __) => const HomeScreen(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+  testWidgets('the create button on Home goes straight to the plan wizard',
+      (tester) async {
+    await _pumpHome(tester);
 
     await tester.tap(find.byKey(AppBottomNav.createButtonKey));
     await tester.pumpAndSettle();
 
-    expect(find.text('สร้างแพลนเอง'), findsOneWidget);
-    expect(find.text('ตกลง'), findsOneWidget);
+    expect(find.text(_createTripMarker), findsOneWidget);
+    expect(find.byType(HomeScreen), findsNothing);
+    // The sheet is no longer in the way.
+    expect(find.text('สร้างแพลนเอง'), findsNothing);
+  });
+
+  testWidgets('the ปันไกด์ slot starts the composer, not a sheet',
+      (tester) async {
+    await _pumpHome(tester, extraOverrides: [
+      photoLibrarySourceProvider
+          .overrideWithValue(_FixedLibrarySource([_FakeGalleryAsset('a')])),
+      _nearbyOverride,
+      _originOverride,
+    ]);
+
+    await _tapPunGuide(tester);
+
+    expect(find.text('New PunGuide'), findsOneWidget);
+    expect(find.text('ตกลง'), findsNothing);
   });
 
   testWidgets('Puntok opens the clip creator', (tester) async {
@@ -222,10 +234,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('PunGuide'));
-    await tester.pumpAndSettle();
+    await _tapPunGuide(tester);
 
     // Our own picker is up first — not straight into the composer, nor the
     // review screen yet.
@@ -260,10 +269,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('PunGuide'));
-    await tester.pumpAndSettle();
+    await _tapPunGuide(tester);
     await tester.tap(find.byKey(const ValueKey('photo-picker-tile-a')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('ต่อไป'));
@@ -298,10 +304,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('PunGuide'));
-    await tester.pumpAndSettle();
+    await _tapPunGuide(tester);
     await tester.tap(find.byKey(const ValueKey('photo-picker-tile-a')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('ต่อไป'));
@@ -344,10 +347,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('PunGuide'));
-    await tester.pumpAndSettle();
+    await _tapPunGuide(tester);
 
     await tester.tap(find.byKey(const ValueKey('photo-picker-tile-a')));
     await tester.pumpAndSettle();
@@ -380,10 +380,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('PunGuide'));
-    await tester.pumpAndSettle();
+    await _tapPunGuide(tester);
 
     await tester.tap(find.byKey(const ValueKey('photo-picker-tile-a')));
     await tester.pumpAndSettle();
@@ -411,10 +408,7 @@ void main() {
       _originOverride,
     ]);
 
-    await tester.tap(find.byKey(AppBottomNav.createButtonKey));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('PunGuide'));
-    await tester.pumpAndSettle();
+    await _tapPunGuide(tester);
 
     expect(find.text('New PunGuide'), findsOneWidget);
     await tester.tap(find.byTooltip('ย้อนกลับ'));
@@ -464,6 +458,13 @@ Future<void> _pumpHome(WidgetTester tester,
               path: '/puntok/create',
               name: AppRoute.createPuntok.name,
               builder: (_, __) => const CreatePuntokScreen(),
+            ),
+            GoRoute(
+              path: '/create',
+              name: AppRoute.createTrip.name,
+              builder: (_, __) => const Scaffold(
+                body: Center(child: Text(_createTripMarker)),
+              ),
             ),
           ],
         ),

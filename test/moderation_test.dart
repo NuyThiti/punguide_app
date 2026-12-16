@@ -130,8 +130,7 @@ void main() {
       );
     });
 
-    test('falls back to status-based copy for an unrecognised reasonCode',
-        () {
+    test('falls back to status-based copy for an unrecognised reasonCode', () {
       expect(
         moderationMessage(Moderation.fromJson({
           'status': 'REVIEW_REQUIRED',

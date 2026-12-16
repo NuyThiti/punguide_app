@@ -100,6 +100,6 @@ class AuthSession {
       other.isGuest == isGuest;
 
   @override
-  int get hashCode =>
-      Object.hash(displayName, handle, email, avatarImage, name, userId, isGuest);
+  int get hashCode => Object.hash(
+      displayName, handle, email, avatarImage, name, userId, isGuest);
 }

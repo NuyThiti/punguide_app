@@ -46,21 +46,44 @@ const transportByLabel = <String, TransportMode>{
 /// `เครื่องบิน` has no `TransportMode`: that enum is about getting *around* a
 /// destination, not reaching it, so the chip is dropped and the planner is
 /// left to recommend. `แบบประหยัด` is read as public transit.
+/// `เครื่องบิน`, `สองแถว` and `สามล้อ` have no `TransportMode` of their own,
+/// so they are left out of the map: the chip still shows and is remembered as
+/// a custom note, but nothing wrong goes up as `transport`. Everything that
+/// runs on a timetable — bus, BTS, MRT, boat — reads as public transit.
 const wizardTransportByLabel = <String, TransportMode>{
   'รถส่วนตัว': TransportMode.privateCar,
   'เช่ารถขับ': TransportMode.rentalCar,
+  'รถเมล์สาธารณะ': TransportMode.publicTransit,
   'มอเตอร์ไซค์': TransportMode.motorbike,
-  'รถสาธารณะท้องถิ่น': TransportMode.publicTransit,
-  'แบบประหยัด': TransportMode.publicTransit,
+  'BTS': TransportMode.publicTransit,
+  'MRT': TransportMode.publicTransit,
+  'เรือ': TransportMode.publicTransit,
+  'แนะนำมาให้เลย': TransportMode.recommend,
 };
 
-/// The pace chips keep their English names on the hero, matching the design.
+/// The chips the wizard offers, in the design's own order. A label with no
+/// entry in [wizardTransportByLabel] is still a real choice to the traveller.
+const wizardTransportChips = <String>[
+  'รถส่วนตัว',
+  'เช่ารถขับ',
+  'รถเมล์สาธารณะ',
+  'มอเตอร์ไซค์',
+  'BTS',
+  'MRT',
+  'เรือ',
+  'เครื่องบิน',
+  'สองแถว',
+  'สามล้อ',
+  'แนะนำมาให้เลย',
+];
+
+/// The pace chips, in the traveller's own language.
 const intensityLabels = <TripIntensity, String>{
-  TripIntensity.slowLife: 'Slow Life',
-  TripIntensity.chill: 'Chill',
-  TripIntensity.balance: 'Balance',
-  TripIntensity.active: 'Active',
-  TripIntensity.hardcore: 'Hardcore',
+  TripIntensity.slowLife: 'สายสโลว์ไลฟ์',
+  TripIntensity.chill: 'สายชิล',
+  TripIntensity.balance: 'สายกลาง',
+  TripIntensity.active: 'สายจัดเต็ม',
+  TripIntensity.hardcore: 'สายฮาร์ดคอร์',
 };
 
 String? styleLabel(TravelStyle style) => _reverse(styleByLabel, style);
@@ -199,3 +222,20 @@ String expenseCategoryShortLabel(ExpenseCategory category) =>
       ExpenseCategory.fuel => 'น้ำมัน',
       ExpenseCategory.other => 'อื่นๆ',
     };
+
+/// The photo behind each สไตล์การเที่ยว card, keyed by its Thai chip label.
+///
+/// Every label in [styleByLabel] has one; a style added without a picture
+/// falls back to a plain card rather than a broken image.
+const styleImageByLabel = <String, String>{
+  'ทะเล': 'assets/images/styles/beach.webp',
+  'ภูเขา': 'assets/images/styles/mountain.webp',
+  'ธรรมชาติ': 'assets/images/styles/nature.webp',
+  'คาเฟ่': 'assets/images/styles/cafe.webp',
+  'เข้าถึงท้องถิ่น': 'assets/images/styles/local.webp',
+  'วัฒนธรรม': 'assets/images/styles/culture.webp',
+  'อาหาร': 'assets/images/styles/food.webp',
+  'ไนท์ไลฟ์': 'assets/images/styles/nightlife.webp',
+  'ช้อปปิ้ง': 'assets/images/styles/shopping.webp',
+  'ผจญภัย': 'assets/images/styles/adventure.webp',
+};

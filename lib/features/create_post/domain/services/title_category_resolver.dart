@@ -75,24 +75,43 @@ class TitleCategoryResolver {
 
   /// Name keywords, checked in order; the first hit wins.
   static final _byName = <(RegExp, TitleSuggestionCategory)>[
-    (RegExp(r'คาเฟ่|cafe|café|coffee', caseSensitive: false),
-        TitleSuggestionCategory.cafe),
-    (RegExp(r'แคมป์|กางเต็นท์|camp', caseSensitive: false),
-        TitleSuggestionCategory.camping),
-    (RegExp(r'^วัด|วัด|ศาลเจ้า|temple|shrine', caseSensitive: false),
-        TitleSuggestionCategory.temple),
-    (RegExp(r'ทะเล|หาด|เกาะ|beach|island', caseSensitive: false),
-        TitleSuggestionCategory.beach),
-    (RegExp(r'ดอย|ภูเขา|^ภู|จุดชมวิว|mountain|viewpoint', caseSensitive: false),
-        TitleSuggestionCategory.mountain),
-    (RegExp(r'น้ำตก|อุทยาน|ป่า|waterfall|national park', caseSensitive: false),
-        TitleSuggestionCategory.nature),
-    (RegExp(r'ร้านอาหาร|restaurant', caseSensitive: false),
-        TitleSuggestionCategory.restaurant),
-    (RegExp(r'โรงแรม|รีสอร์ท|hotel|resort|hostel', caseSensitive: false),
-        TitleSuggestionCategory.hotel),
-    (RegExp(r'ตลาด|ห้าง|market|mall', caseSensitive: false),
-        TitleSuggestionCategory.shopping),
+    (
+      RegExp(r'คาเฟ่|cafe|café|coffee', caseSensitive: false),
+      TitleSuggestionCategory.cafe
+    ),
+    (
+      RegExp(r'แคมป์|กางเต็นท์|camp', caseSensitive: false),
+      TitleSuggestionCategory.camping
+    ),
+    (
+      RegExp(r'^วัด|วัด|ศาลเจ้า|temple|shrine', caseSensitive: false),
+      TitleSuggestionCategory.temple
+    ),
+    (
+      RegExp(r'ทะเล|หาด|เกาะ|beach|island', caseSensitive: false),
+      TitleSuggestionCategory.beach
+    ),
+    (
+      RegExp(r'ดอย|ภูเขา|^ภู|จุดชมวิว|mountain|viewpoint',
+          caseSensitive: false),
+      TitleSuggestionCategory.mountain
+    ),
+    (
+      RegExp(r'น้ำตก|อุทยาน|ป่า|waterfall|national park', caseSensitive: false),
+      TitleSuggestionCategory.nature
+    ),
+    (
+      RegExp(r'ร้านอาหาร|restaurant', caseSensitive: false),
+      TitleSuggestionCategory.restaurant
+    ),
+    (
+      RegExp(r'โรงแรม|รีสอร์ท|hotel|resort|hostel', caseSensitive: false),
+      TitleSuggestionCategory.hotel
+    ),
+    (
+      RegExp(r'ตลาด|ห้าง|market|mall', caseSensitive: false),
+      TitleSuggestionCategory.shopping
+    ),
   ];
 
   /// One place. A loose category (attraction, or none) is sharpened by the

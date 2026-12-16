@@ -138,6 +138,7 @@ class _PuntokScreenState extends ConsumerState<PuntokScreen> {
               active: AppRoute.puntok,
               onTap: (route) => context.goNamed(route.name),
               onCreate: _openCreate,
+              onPunGuide: () => startPunGuidePost(context, ref),
             ),
           ),
         ],

@@ -8,8 +8,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../shared/models/feed_rows.dart';
 import '../../../shared/widgets/app_bottom_nav.dart';
 import '../../../shared/widgets/app_frame.dart';
-import '../../../shared/widgets/create_sheet.dart';
-import '../../create_post/presentation/start_punguide_post.dart';
 import '../../../shared/widgets/dark_sheet_header.dart';
 import '../../auth/presentation/providers/auth_providers.dart';
 import '../../home/presentation/widgets/pun_guide_grid.dart';
@@ -21,6 +19,7 @@ import '../../safety/presentation/providers/safety_providers.dart';
 import '../../safety/presentation/safety_actions.dart';
 import '../../trips/presentation/providers/trip_like_providers.dart';
 import '../../trips/presentation/trip_like_action.dart';
+import '../../create_post/presentation/start_punguide_post.dart';
 
 /// ทริปที่บันทึกไว้ — the traveller's bookmarks, from `GET /trips/saved`.
 ///
@@ -37,9 +36,6 @@ class SavedTripsScreen extends ConsumerWidget {
     final hidden = ref.watch(contentFilterProvider);
     final saved = ref.watch(savedFeedProvider).whenData(hidden.visibleTrips);
     final bottomInset = AppBottomNav.heightOf(context) + 16;
-
-    void unavailable(String message) => ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
 
     return AppFrame(
       background: AppColors.screen,
@@ -127,13 +123,8 @@ class SavedTripsScreen extends ConsumerWidget {
               // through stays lit rather than nothing at all.
               active: AppRoute.profile,
               onTap: (route) => context.goNamed(route.name),
-              onCreate: () => openCreateSheet(
-                context,
-                onOwnPlan: () => context.goNamed(AppRoute.createTrip.name),
-                onPost: () => startPunGuidePost(context, ref),
-                onPuntok: () => context.goNamed(AppRoute.createPuntok.name),
-                onUnavailable: unavailable,
-              ),
+              onCreate: () => context.goNamed(AppRoute.createTrip.name),
+              onPunGuide: () => startPunGuidePost(context, ref),
             ),
           ),
         ],

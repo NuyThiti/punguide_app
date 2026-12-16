@@ -21,8 +21,7 @@ void main() {
       expect(rect.center.dy, closeTo(1500, 0.01));
     });
 
-    test('a portrait photo keeps its full width until the zoom reaches it',
-        () {
+    test('a portrait photo keeps its full width until the zoom reaches it', () {
       // 3000x4000 at 1.1 fills only 1/1.1·0.75 of the frame's width, so a
       // small zoom only trims its height.
       final rect = zoomCropRect(const Size(3000, 4000), 1.1, 1.2);

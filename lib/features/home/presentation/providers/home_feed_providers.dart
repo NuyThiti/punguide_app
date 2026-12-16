@@ -237,8 +237,6 @@ class _CreatorGroup {
   /// has a name for.
   TravelStyle? get topStyle {
     if (styles.isEmpty) return null;
-    return styles.entries
-        .reduce((a, b) => b.value > a.value ? b : a)
-        .key;
+    return styles.entries.reduce((a, b) => b.value > a.value ? b : a).key;
   }
 }

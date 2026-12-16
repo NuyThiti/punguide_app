@@ -135,7 +135,9 @@ class _PostDoneScreenState extends ConsumerState<PostDoneScreen> {
       final name = tripPdfFileName(trip.title);
       await ref.read(shareSheetProvider)(
         ShareParams(
-          files: [XFile.fromData(bytes, mimeType: 'application/pdf', name: name)],
+          files: [
+            XFile.fromData(bytes, mimeType: 'application/pdf', name: name)
+          ],
           fileNameOverrides: [name],
           subject: trip.title,
           sharePositionOrigin: anchor,

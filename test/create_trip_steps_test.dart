@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:pluno/shared/widgets/app_bottom_nav.dart';
 import 'package:pluno/core/router/app_router.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/features/create_trip/domain/destination_lookup.dart';
@@ -77,7 +78,7 @@ Widget _harness() {
 /// The Destination field is read-only, so it is filled the only way the UI
 /// allows: through the picker, accepting what was typed.
 Future<void> _setDestination(WidgetTester tester) async {
-  await tester.tap(find.widgetWithText(TextFormField, 'Destination').first);
+  await tester.tap(find.widgetWithText(TextFormField, 'จุดหมายปลายทาง').first);
   await tester.pumpAndSettle();
   await tester.enterText(find.byType(TextField), 'ดานัง, เวียดนาม');
   await tester.pumpAndSettle();
@@ -129,11 +130,44 @@ void _stubSuggestions() {
 /// Fills Destination from the type-ahead rather than free text, so the pick
 /// carries the place id the explorer needs.
 Future<void> _pickSuggestedDestination(WidgetTester tester) async {
-  await tester.tap(find.widgetWithText(TextFormField, 'Destination').first);
+  await tester.tap(find.widgetWithText(TextFormField, 'จุดหมายปลายทาง').first);
   await tester.pumpAndSettle();
   await tester.enterText(find.byType(TextField), 'ดานัง');
   await tester.pumpAndSettle();
   await tester.tap(find.text('เวียดนาม'));
+  await tester.pumpAndSettle();
+}
+
+/// Leaves the brief, whichever half is lit. A no-op once past it, so it can
+/// be called before any ถัดไป without knowing which face is on screen.
+/// Taps ถัดไป until the wizard is showing [step] (1-5). Starts from the
+/// brief, whichever half is lit.
+Future<void> _advanceTo(WidgetTester tester, int step,
+    {bool ai = false}) async {
+  await _beginPlan(tester, ai: ai);
+  // The bar says which step is on screen: ถัดไป on 1-4, the commit on 5.
+  while (find.text('ถัดไป').evaluate().isNotEmpty && _stepOf(tester) < step) {
+    await tester.tap(find.text('ถัดไป'));
+    await tester.pumpAndSettle();
+  }
+}
+
+/// Reads the step off the progress bar in the top bar.
+int _stepOf(WidgetTester tester) {
+  for (var i = 1; i <= 5; i++) {
+    if (find.text('$i/5').evaluate().isNotEmpty) return i;
+  }
+  return 0;
+}
+
+Future<void> _beginPlan(WidgetTester tester, {bool ai = false}) async {
+  final cta = find.textContaining('เริ่มสร้างแผน');
+  if (cta.evaluate().isEmpty) return;
+  // AI สร้างให้ is lit on open, so the half wanted is chosen outright rather
+  // than assumed.
+  await tester.tap(find.text(ai ? 'AI สร้างให้' : 'สร้างด้วยตัวเอง'));
+  await tester.pumpAndSettle();
+  await tester.tap(cta.first);
   await tester.pumpAndSettle();
 }
 
@@ -155,54 +189,170 @@ void main() {
         .resetPhysicalSize();
   });
 
-  testWidgets('opens on step one', (tester) async {
+  testWidgets('opens on the brief: where, when, who, and one button',
+      (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    expect(find.text('1 จาก 2'), findsOneWidget);
-    expect(find.text('สไตล์การเที่ยว'), findsOneWidget);
-    expect(find.text('ข้ามไปก่อน'), findsOneWidget);
-    expect(find.text('ถัดไป'), findsOneWidget);
+    expect(find.text('จุดหมายปลายทาง'), findsOneWidget);
+    expect(find.text('วันที่จะเดินทาง'), findsOneWidget);
+    expect(find.text('ผู้เข้าพัก'), findsOneWidget);
+    expect(find.text('ผู้ใหญ่ (อายุ 18 ปีขึ้นไป)'), findsOneWidget);
+    expect(find.text('เด็ก'), findsOneWidget);
+    // AI สร้างให้ is the half lit on open.
+    expect(find.text('เริ่มสร้างแผนกับ AI'), findsOneWidget);
+
+    // The preference steps and their bar wait behind the button.
+    expect(find.text('สไตล์การเที่ยว'), findsNothing);
     expect(find.text('งบต่อคน / วัน'), findsNothing);
+    expect(find.text('ข้ามไปก่อน'), findsNothing);
+    expect(find.text('ถัดไป'), findsNothing);
+    expect(find.text('1 จาก 2'), findsNothing);
   });
 
-  testWidgets('ถัดไป is inert until a destination is chosen', (tester) async {
+  testWidgets('the brief button carries the lit half', (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('ถัดไป'));
-    await tester.pumpAndSettle();
-    expect(find.text('1 จาก 2'), findsOneWidget);
+    expect(find.text('เริ่มสร้างแผนกับ AI'), findsOneWidget);
+    expect(find.text('เริ่มสร้างแผนเลย'), findsNothing);
 
-    await _setDestination(tester);
-    await tester.tap(find.text('ถัดไป'));
+    await tester.tap(find.text('สร้างด้วยตัวเอง'));
     await tester.pumpAndSettle();
-    expect(find.text('2 จาก 2'), findsOneWidget);
+    expect(find.text('เริ่มสร้างแผนเลย'), findsOneWidget);
+    expect(find.text('เริ่มสร้างแผนกับ AI'), findsNothing);
+
+    await tester.tap(find.text('AI สร้างให้'));
+    await tester.pumpAndSettle();
+    expect(find.text('เริ่มสร้างแผนกับ AI'), findsOneWidget);
   });
 
-  testWidgets('ถัดไป opens step two, ย้อนกลับ comes back', (tester) async {
+  testWidgets('the brief steppers set the party without a sheet',
+      (tester) async {
+    await tester.pumpWidget(_harness());
+    await tester.pumpAndSettle();
+
+    // Two steppers, so two of each control; เด็ก is the second row.
+    await tester.tap(find.byIcon(Icons.add).at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    // No sheet was opened to do it.
+    expect(find.text('ยืนยัน'), findsNothing);
+
+    // One adult is the floor: its − is dead at 1, live at 2.
+    await tester.tap(find.byIcon(Icons.remove).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.remove).first);
+    await tester.pumpAndSettle();
+    expect(find.text('1'), findsNWidgets(2));
+  });
+
+  testWidgets('the brief carries the app nav, the later steps their own bar',
+      (tester) async {
+    await tester.pumpWidget(_harness());
+    await tester.pumpAndSettle();
+
+    // No back button: the nav is the way off the brief.
+    expect(find.byIcon(Icons.chevron_left), findsNothing);
+    expect(find.byType(AppBottomNav), findsOneWidget);
+    expect(find.text('ถัดไป'), findsNothing);
+
+    await _setDestination(tester);
+    await _beginPlan(tester);
+
+    // Past the brief the foot belongs to the wizard again.
+    expect(find.byType(AppBottomNav), findsNothing);
+    expect(find.text('ถัดไป'), findsOneWidget);
+  });
+
+  testWidgets('choosing a destination clears the brief\'s complaint',
+      (tester) async {
+    await tester.pumpWidget(_harness());
+    await tester.pumpAndSettle();
+
+    await _beginPlan(tester);
+    expect(find.text('กรุณาเลือกจุดหมายปลายทาง'), findsOneWidget);
+
+    // The field is read-only, so nothing revalidates it on its own.
+    await _setDestination(tester);
+    expect(find.text('กรุณาเลือกจุดหมายปลายทาง'), findsNothing);
+  });
+
+  testWidgets('the brief button is inert until a destination is chosen',
+      (tester) async {
+    await tester.pumpWidget(_harness());
+    await tester.pumpAndSettle();
+
+    await _beginPlan(tester);
+    // Still on the brief, with the reason said out loud.
+    expect(find.text('ผู้เข้าพัก'), findsOneWidget);
+    expect(find.text('เลือกจุดหมายก่อนสร้างแผน'), findsOneWidget);
+    // Let the snackbar go: while it is up it covers the action bar, and a
+    // tap on ถัดไป lands on the snackbar instead.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await _setDestination(tester);
+    await _beginPlan(tester);
+    expect(find.text('1/5'), findsOneWidget);
+    expect(find.text('สไตล์การเที่ยว'), findsOneWidget);
+
+    await tester.tap(find.text('ถัดไป'));
+    await tester.pumpAndSettle();
+    expect(find.text('2/5'), findsOneWidget);
+  });
+
+  testWidgets('each step asks one thing, and back walks them in reverse',
+      (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
     await _setDestination(tester);
 
-    await tester.tap(find.text('ถัดไป'));
-    await tester.pumpAndSettle();
+    await _beginPlan(tester);
+    for (final (step, heading) in const [
+      (1, 'สไตล์การเที่ยว'),
+      (2, 'ความเข้มข้นของทริป'),
+      (3, 'งบต่อคน / วัน'),
+      (4, 'การเดินทาง'),
+      (5, 'สถานที่แนะนำสำหรับคุณ'),
+    ]) {
+      expect(find.text('$step/5'), findsOneWidget, reason: 'at step $step');
+      expect(find.text(heading), findsOneWidget, reason: 'at step $step');
+      if (step < 5) {
+        await tester.tap(find.text('ถัดไป'));
+        await tester.pumpAndSettle();
+      }
+    }
 
-    expect(find.text('2 จาก 2'), findsOneWidget);
-    expect(find.text('งบต่อคน / วัน'), findsOneWidget);
-    expect(find.text('ที่พัก / โรงแรม'), findsOneWidget);
-    expect(find.text('เงื่อนไข / ข้อจำกัด'), findsOneWidget);
-    expect(find.text('สร้างแผน'), findsOneWidget);
-    expect(find.text('ย้อนกลับ'), findsOneWidget);
-    // Step one is gone, not merely scrolled past.
+    expect(find.text('เพิ่มและสร้างแผน'), findsOneWidget);
+    // The earlier steps are gone, not merely scrolled past.
     expect(find.text('สไตล์การเที่ยว'), findsNothing);
 
-    await tester.tap(find.text('ย้อนกลับ'));
+    // Back walks the steps rather than leaving the wizard.
+    for (var step = 4; step >= 1; step--) {
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pumpAndSettle();
+      expect(find.text('$step/5'), findsOneWidget);
+    }
+  });
+
+  testWidgets('what was chosen survives walking back to the brief',
+      (tester) async {
+    await tester.pumpWidget(_harness());
+    await tester.pumpAndSettle();
+    await _setDestination(tester);
+    await _advanceTo(tester, 2);
+
+    await tester.tap(find.byIcon(Icons.chevron_left));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.chevron_left));
     await tester.pumpAndSettle();
 
-    expect(find.text('1 จาก 2'), findsOneWidget);
-    expect(find.text('สไตล์การเที่ยว'), findsOneWidget);
-    // What was chosen survives the round trip.
+    expect(find.text('ผู้เข้าพัก'), findsOneWidget);
     expect(find.text('ดานัง, เวียดนาม'), findsOneWidget);
   });
 
@@ -211,8 +361,18 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    expect(find.text('ผู้ใหญ่, 1 คน'), findsOneWidget);
+    await _setDestination(tester);
+
+    // The brief is the only place the facts are shown, and it shows them in
+    // the reference's own Thai.
+    expect(find.text('ดานัง, เวียดนาม'), findsOneWidget);
+    expect(find.text('ผู้ใหญ่ (อายุ 18 ปีขึ้นไป)'), findsOneWidget);
     expect(find.text('1 Guest'), findsNothing);
+
+    // Past the brief the card is gone altogether: each step asks one thing.
+    await _beginPlan(tester);
+    expect(find.text('ผู้เข้าพัก'), findsNothing);
+    expect(find.text('ดานัง, เวียดนาม'), findsNothing);
   });
 
   testWidgets('date and guest read as placeholders until they hold an answer',
@@ -223,26 +383,22 @@ void main() {
     Color inkOf(String label) =>
         tester.widget<Text>(find.text(label)).style!.color!;
 
-    // Nothing chosen yet: both read grey, like the hint they are.
     const placeholder = Color(0xFF8C8C8C);
     const ink = Color(0xFF1E1E1E);
-    expect(inkOf('Date'), placeholder);
-    expect(inkOf('ผู้ใหญ่, 1 คน'), placeholder);
 
-    // A party the traveller actually picked reads in the page's own ink.
-    await tester.tap(find.text('ผู้ใหญ่, 1 คน'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.add).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('ยืนยัน'));
-    await tester.pumpAndSettle();
+    // Nothing chosen yet: the date reads grey, like the hint it is.
+    expect(inkOf('วันที่จะเดินทาง'), placeholder);
+    // The party is answered from the moment the card opens, so its rows read
+    // in the page's own ink.
+    expect(inkOf('ผู้เข้าพัก'), ink);
 
-    expect(inkOf('ผู้ใหญ่, 2 คน'), ink);
-    // The date is still untouched, so it has not changed with it.
-    expect(inkOf('Date'), placeholder);
+    // Choosing a destination does not colour the date with it: that row is
+    // still waiting on an answer of its own.
+    await _setDestination(tester);
+    expect(inkOf('วันที่จะเดินทาง'), placeholder);
   });
 
-  testWidgets('the action bar and the guest sheet reach the bottom edge',
+  testWidgets('the action bar and a sheet both reach the bottom edge',
       (tester) async {
     const inset = 34.0;
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -252,8 +408,25 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-
     final screenBottom = tester.getRect(find.byType(MaterialApp).first).bottom;
+
+    // The date sheet opens off the brief, so it is checked before leaving it.
+    await tester.tap(find.text('วันที่จะเดินทาง'));
+    await tester.pumpAndSettle();
+
+    final sheet = find
+        .ancestor(of: find.text('ยืนยัน'), matching: find.byType(Container))
+        .last;
+    expect(tester.getRect(sheet).bottom, screenBottom);
+    expect(tester.getRect(find.text('ยืนยัน')).bottom,
+        lessThan(screenBottom - inset));
+
+    await tester.tap(find.text('ยกเลิก'));
+    await tester.pumpAndSettle();
+
+    // The action bar lives past the brief.
+    await _setDestination(tester);
+    await _beginPlan(tester);
 
     // The bar's own background box, not the button inside it: a SafeArea
     // wrapped around the bar leaves the button in the same place and only the
@@ -264,16 +437,6 @@ void main() {
     expect(tester.getRect(bar).bottom, screenBottom);
     // …while the label still clears the home indicator.
     expect(tester.getRect(find.text('ถัดไป')).bottom,
-        lessThan(screenBottom - inset));
-
-    await tester.tap(find.text('ผู้ใหญ่, 1 คน'));
-    await tester.pumpAndSettle();
-
-    final sheet = find
-        .ancestor(of: find.text('ยืนยัน'), matching: find.byType(Container))
-        .last;
-    expect(tester.getRect(sheet).bottom, screenBottom);
-    expect(tester.getRect(find.text('ยืนยัน')).bottom,
         lessThan(screenBottom - inset));
   });
 
@@ -296,7 +459,7 @@ void main() {
     Future<void> open(WidgetTester tester) async {
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Date'));
+      await tester.tap(find.text('วันที่จะเดินทาง'));
       await tester.pumpAndSettle();
     }
 
@@ -321,7 +484,7 @@ void main() {
       await tester.pumpAndSettle();
       // Still open, and the field still empty.
       expect(find.text('ยกเลิก'), findsOneWidget);
-      expect(find.text('Date'), findsOneWidget);
+      expect(find.text('วันที่จะเดินทาง'), findsOneWidget);
     });
 
     testWidgets('a picked range lands in the header', (tester) async {
@@ -350,9 +513,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('1 คืน'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.add));
+      await tester.tap(find.byIcon(Icons.add).last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.add));
+      await tester.tap(find.byIcon(Icons.add).last);
       await tester.pumpAndSettle();
       expect(find.text('3 คืน'), findsOneWidget);
 
@@ -360,7 +523,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('3 คืน'), findsOneWidget);
-      expect(find.text('Date'), findsNothing);
+      expect(find.text('วันที่จะเดินทาง'), findsNothing);
     });
   });
 
@@ -380,9 +543,9 @@ void main() {
       expect(
         svgPaths(tester),
         containsAll(<String>[
-          'assets/icons/field_location.svg',
-          'assets/icons/field_calendar.svg',
-          'assets/icons/field_guests.svg',
+          'assets/icons/brief_location.svg',
+          'assets/icons/brief_calendar.svg',
+          'assets/icons/brief_guests.svg',
         ]),
       );
     });
@@ -392,22 +555,22 @@ void main() {
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
 
-      // สร้างด้วยตัวเอง is the opening choice, so no sparkle yet.
-      expect(svgPaths(tester), isNot(contains('assets/icons/ai_glyph.svg')));
-
-      await tester.tap(find.text('AI จัดแผนให้'));
-      await tester.pumpAndSettle();
-      expect(svgPaths(tester), contains('assets/icons/ai_glyph.svg'));
+      // AI สร้างให้ is the opening choice, so the sparkle is already there.
+      expect(svgPaths(tester), contains('assets/icons/pen_ai.svg'));
 
       await tester.tap(find.text('สร้างด้วยตัวเอง'));
       await tester.pumpAndSettle();
-      expect(svgPaths(tester), isNot(contains('assets/icons/ai_glyph.svg')));
+      expect(svgPaths(tester), isNot(contains('assets/icons/pen_ai.svg')));
+
+      await tester.tap(find.text('AI สร้างให้'));
+      await tester.pumpAndSettle();
+      expect(svgPaths(tester), contains('assets/icons/pen_ai.svg'));
     });
 
     testWidgets('the chosen AI pill is actually filled', (tester) async {
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
-      await tester.tap(find.text('AI จัดแผนให้'));
+      await tester.tap(find.text('AI สร้างให้'));
       await tester.pumpAndSettle();
 
       final filled = tester
@@ -429,26 +592,27 @@ void main() {
       }
     });
 
-    testWidgets('step two carries the explore banner', (tester) async {
+    testWidgets('step five shows สถานที่แนะนำ around the destination',
+        (tester) async {
+      _stubSuggestions();
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
-      await _setDestination(tester);
+      await _pickSuggestedDestination(tester);
 
-      expect(find.text('ยังไม่รู้จะไปไหน? สำรวจสถานที่แนะนำ'), findsNothing);
-      await tester.tap(find.text('ถัดไป'));
+      expect(find.text('สถานที่แนะนำสำหรับคุณ'), findsNothing);
+      await _advanceTo(tester, 5);
       await tester.pumpAndSettle();
 
-      expect(find.text('ยังไม่รู้จะไปไหน? สำรวจสถานที่แนะนำ'), findsOneWidget);
-      expect(svgPaths(tester), contains('assets/icons/explore_compass.svg'));
-
-      // A destination typed free-hand carries no place id, and nothing in
-      // the world matches it either, so there is no point to centre on.
-      await tester.tap(find.text('สำรวจ'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('ยังหาพิกัดของจุดหมายนี้ไม่ได้ ลองเลือกจุดหมายอีกครั้ง'),
-        findsOneWidget,
-      );
+      expect(find.text('สถานที่แนะนำสำหรับคุณ'), findsOneWidget);
+      expect(find.text('สะพานมังกร'), findsOneWidget);
+      // Centred on the coordinates /places/details gave for the pick.
+      final suggest = adapter.requests
+          .firstWhere((r) => r.path == '/places/suggest')
+          .queryParameters;
+      expect(suggest['lat'], 16.07);
+      expect(suggest['lng'], 108.22);
+      // Over 20 and the API rejects the search outright.
+      expect(suggest['limit'], lessThanOrEqualTo(20));
     });
 
     testWidgets('a destination typed by hand is looked up by name',
@@ -458,75 +622,61 @@ void main() {
       await tester.pumpAndSettle();
       // Typed and accepted rather than tapped, so nothing carries a place id.
       await _setDestination(tester);
-      await tester.tap(find.text('ถัดไป'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('สำรวจ'));
+      await _advanceTo(tester, 5);
       await tester.pumpAndSettle();
 
       // The field's text went to the type-ahead, and its top hit gave the
-      // coordinates the sheet opened on.
+      // coordinates the step was fetched around.
       expect(
         adapter.requests
             .firstWhere((r) => r.path == '/places/autocomplete')
             .queryParameters['q'],
         'ดานัง, เวียดนาม',
       );
-      expect(find.text('แนะนำสถานที่'), findsOneWidget);
       expect(find.text('สะพานมังกร'), findsOneWidget);
     });
 
-    testWidgets('สำรวจ opens แนะนำสถานที่ around the destination',
+    testWidgets('a destination with no point at all says so, and retries',
+        (tester) async {
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      // Nothing stubbed: the lookup finds no point to centre on.
+      await _setDestination(tester);
+      await _advanceTo(tester, 5);
+      await tester.pumpAndSettle();
+
+      expect(find.text('ยังหาพิกัดของจุดหมายนี้ไม่ได้'), findsOneWidget);
+      expect(find.text('ลองอีกครั้ง'), findsOneWidget);
+    });
+
+    testWidgets('a chip refetches, and a tapped card is counted',
         (tester) async {
       _stubSuggestions();
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
       await _pickSuggestedDestination(tester);
-      await tester.tap(find.text('ถัดไป'));
+      await _advanceTo(tester, 5);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('สำรวจ'));
+      // The chip row runs off the right edge.
+      await tester.ensureVisible(find.text('อาหาร'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('อาหาร'));
+      await tester.pumpAndSettle();
+      expect(
+        adapter.requests
+            .lastWhere((r) => r.path == '/places/suggest')
+            .queryParameters['category'],
+        'restaurant,cafe',
+      );
 
-      expect(find.text('แนะนำสถานที่'), findsOneWidget);
-      expect(find.text('สะพานมังกร'), findsOneWidget);
-      // The picker hands its choices back; it never writes a stop.
-      expect(find.text('ใช้สถานที่นี้'), findsOneWidget);
-      expect(find.text('ถัดไป'), findsNothing);
+      await tester.tap(find.text('สะพานมังกร'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 สถานที่'), findsOneWidget);
 
-      // Centred on the coordinates /places/details gave for the pick.
-      final suggest = adapter.requests
-          .firstWhere((r) => r.path == '/places/suggest')
-          .queryParameters;
-      expect(suggest['lat'], 16.07);
-      expect(suggest['lng'], 108.22);
-    });
-
-    testWidgets('a dismissed sheet leaves the earlier picks alone',
-        (tester) async {
-      _stubSuggestions();
-      await tester.pumpWidget(_harness());
+      await tester.tap(find.text('ล้างที่เลือก'));
       await tester.pumpAndSettle();
-      await _pickSuggestedDestination(tester);
-      await tester.tap(find.text('ถัดไป'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('สำรวจ'));
-      await tester.pumpAndSettle();
-      // Only the card's own button picks it, not the card body.
-      await tester.tap(find.text('เพิ่มแผน'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('ใช้สถานที่นี้'));
-      await tester.pumpAndSettle();
-
-      // Reopened, the sheet shows the pick again, and backing out keeps it.
-      await tester.tap(find.text('สำรวจ'));
-      await tester.pumpAndSettle();
-      expect(find.text('จะส่งให้ AI จัดลงแผนให้'), findsOneWidget);
-      await tester.tap(find.text('ยกเลิก'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('สถานที่ที่เลือกไว้ 1 แห่ง'), findsOneWidget);
+      expect(find.text('1 สถานที่'), findsNothing);
     });
   });
 
@@ -545,23 +695,29 @@ void main() {
       await _setDestination(tester);
 
       if (nights != null) {
-        await tester.tap(find.text('Date'));
+        await tester.tap(find.text('วันที่จะเดินทาง'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('จำนวนคืน'));
         await tester.pumpAndSettle();
         // The sheet opens on one night.
         for (var i = 1; i < nights; i++) {
-          await tester.tap(find.byIcon(Icons.add));
+          await tester.tap(find.byIcon(Icons.add).last);
           await tester.pumpAndSettle();
         }
         await tester.tap(find.text('ยืนยัน'));
         await tester.pumpAndSettle();
       }
 
+      // One question per step now: styles on 1, pace on 2, budget on 3,
+      // การเดินทาง and เงื่อนไข on 4, สถานที่แนะนำ on 5.
+      await _advanceTo(tester, 1);
       for (final style in styles) {
         await tester.tap(find.text(style));
         await tester.pumpAndSettle();
       }
+
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
       if (pace != null) {
         await tester.tap(find.text(pace));
         await tester.pumpAndSettle();
@@ -569,7 +725,6 @@ void main() {
 
       await tester.tap(find.text('ถัดไป'));
       await tester.pumpAndSettle();
-
       if (bracket != null) {
         await tester.tap(find.text(bracket));
         await tester.pumpAndSettle();
@@ -578,12 +733,17 @@ void main() {
         await tester.enterText(find.widgetWithText(TextField, '฿'), custom);
         await tester.pumpAndSettle();
       }
+
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
       for (final constraint in constraints) {
         await tester.tap(find.text(constraint));
         await tester.pumpAndSettle();
       }
 
-      await tester.tap(find.text('สร้างแผน'));
+      await tester.tap(find.text('ถัดไป'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('เพิ่มและสร้างแผน'));
       await tester.pumpAndSettle();
     }
 
@@ -591,7 +751,7 @@ void main() {
       await fillAndSubmit(
         tester,
         styles: ['วัฒนธรรม', 'อาหาร'],
-        pace: 'Chill',
+        pace: 'สายชิล',
         bracket: 'Comfort',
         nights: 2,
       );
@@ -671,16 +831,16 @@ void main() {
 
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextFormField, 'Destination').first);
+      await tester
+          .tap(find.widgetWithText(TextFormField, 'จุดหมายปลายทาง').first);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'ดานัง');
       await tester.pumpAndSettle();
       await tester.tap(find.text('เวียดนาม'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('ถัดไป'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('สร้างแผน'));
+      await _advanceTo(tester, 5);
+      await tester.tap(find.text('เพิ่มและสร้างแผน'));
       await tester.pumpAndSettle();
 
       final place = adapter.bodyOf('POST /trips')!['destinationPlace']
@@ -699,18 +859,17 @@ void main() {
       await tester.pumpAndSettle();
       await _setDestination(tester);
 
-      await tester.tap(find.text('Date'));
+      await tester.tap(find.text('วันที่จะเดินทาง'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('จำนวนคืน'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.add));
+      await tester.tap(find.byIcon(Icons.add).last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('ยืนยัน'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('ถัดไป'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('สร้างแผน'));
+      await _advanceTo(tester, 5);
+      await tester.tap(find.text('เพิ่มและสร้างแผน'));
       await tester.pumpAndSettle();
 
       final body = adapter.bodyOf('POST /trips')!;
@@ -721,7 +880,7 @@ void main() {
     });
   });
 
-  group('AI จัดแผนให้', () {
+  group('AI สร้างให้', () {
     Map<String, dynamic> planResponse() => <String, dynamic>{
           'draft': <String, dynamic>{
             'title': 'เที่ยวดานัง 3 วัน',
@@ -765,13 +924,14 @@ void main() {
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
       await _setDestination(tester);
-      await tester.tap(find.text('AI จัดแผนให้'));
+      await tester.tap(find.text('AI สร้างให้'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('ถัดไป'));
-      await tester.pumpAndSettle();
+      // งบ is step three; the ask goes in from step five.
+      await _advanceTo(tester, 3, ai: true);
       await tester.tap(find.text('Comfort'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('สร้างแผน'));
+      await _advanceTo(tester, 5, ai: true);
+      await tester.tap(find.text('เพิ่มและสร้างแผน'));
       await tester.pumpAndSettle();
     }
 
@@ -843,7 +1003,7 @@ void main() {
       ScaffoldMessenger.of(tester.element(find.byType(ListView)))
           .clearSnackBars();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('สร้างแผน'));
+      await tester.tap(find.text('เพิ่มและสร้างแผน'));
       await tester.pumpAndSettle();
     }
 
@@ -868,8 +1028,17 @@ void main() {
         FakeReply(200, planResponse()),
       ];
       await runWizard(tester);
+      // งบ is two steps back from where the ask goes in.
+      ScaffoldMessenger.of(tester.element(find.byType(ListView)))
+          .clearSnackBars();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Premium'));
       await tester.pumpAndSettle();
+      await _advanceTo(tester, 5);
       await askAgain(tester);
 
       final keys = generateKeys();
@@ -903,23 +1072,17 @@ void main() {
       await tester.pumpAndSettle();
       await _pickSuggestedDestination(tester);
       // The ids only mean anything to the planner, so this is the AI half.
-      await tester.tap(find.text('AI จัดแผนให้'));
+      await tester.tap(find.text('AI สร้างให้'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('ถัดไป'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('สำรวจ'));
-      await tester.pumpAndSettle();
-      // Only the card's own button picks it, not the card body.
-      await tester.tap(find.text('เพิ่มแผน'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('ใช้สถานที่นี้'));
+      await _advanceTo(tester, 5, ai: true);
       await tester.pumpAndSettle();
 
-      // Shown on the wizard, so a stray pick can be taken back off.
-      expect(find.text('สถานที่ที่เลือกไว้ 1 แห่ง'), findsOneWidget);
+      await tester.tap(find.text('สะพานมังกร'));
+      await tester.pumpAndSettle();
+      // Counted on the step, so a stray pick can be taken back off.
+      expect(find.text('1 สถานที่'), findsOneWidget);
 
-      await tester.tap(find.text('สร้างแผน'));
+      await tester.tap(find.text('เพิ่มและสร้างแผน'));
       await tester.pumpAndSettle();
 
       final body = adapter.bodyOf('POST /trips/plan/generate')!;
@@ -950,17 +1113,17 @@ void main() {
       ];
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextFormField, 'Destination').first);
+      await tester
+          .tap(find.widgetWithText(TextFormField, 'จุดหมายปลายทาง').first);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'ดานัง');
       await tester.pumpAndSettle();
       await tester.tap(find.text('เวียดนาม'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('AI จัดแผนให้'));
+      await tester.tap(find.text('AI สร้างให้'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('ถัดไป'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('สร้างแผน'));
+      await _advanceTo(tester, 5, ai: true);
+      await tester.tap(find.text('เพิ่มและสร้างแผน'));
       await tester.pumpAndSettle();
     }
 
@@ -1035,17 +1198,25 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
     await _setDestination(tester);
+    await _beginPlan(tester);
     await tester.tap(find.text('วัฒนธรรม'));
-    await tester.tap(find.text('Chill'));
     await tester.pumpAndSettle();
 
+    // Skipping step one drops its styles and opens step two, rather than
+    // leaving the wizard.
     await tester.tap(find.text('ข้ามไปก่อน'));
     await tester.pumpAndSettle();
-
-    expect(find.text('2 จาก 2'), findsOneWidget);
+    expect(find.text('2/5'), findsOneWidget);
     expect(find.text('home'), findsNothing);
 
-    await tester.tap(find.text('สร้างแผน'));
+    await tester.tap(find.text('สายชิล'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ข้ามไปก่อน'));
+    await tester.pumpAndSettle();
+    expect(find.text('3/5'), findsOneWidget);
+
+    await _advanceTo(tester, 5);
+    await tester.tap(find.text('เพิ่มและสร้างแผน'));
     await tester.pumpAndSettle();
 
     // Skipped means left out — the server chooses — so what was tapped
@@ -1059,11 +1230,15 @@ void main() {
       (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
+    // The brief still wants its destination; ข้ามไปก่อน skips only the step
+    // in hand, so get past the brief the ordinary way first.
+    await _setDestination(tester);
+    await _beginPlan(tester);
 
     await tester.tap(find.text('ข้ามไปก่อน'));
     await tester.pumpAndSettle();
 
-    expect(find.text('2 จาก 2'), findsOneWidget);
+    expect(find.text('2/5'), findsOneWidget);
   });
 
   testWidgets('the top bar stays put while the wizard scrolls', (tester) async {
@@ -1074,8 +1249,12 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
+    // The brief is short enough not to scroll; the preferences are not.
+    await _setDestination(tester);
+    await _beginPlan(tester);
 
-    final atRest = tester.getRect(find.text('สร้างทริปของคุณ'));
+    // Past the brief the bar carries the progress rather than a title.
+    final atRest = tester.getRect(find.text('1/5'));
     final sectionAtRest = tester.getRect(find.text('สไตล์การเที่ยว'));
 
     await tester.drag(find.byType(ListView), const Offset(0, -400));
@@ -1087,6 +1266,6 @@ void main() {
       lessThan(sectionAtRest.top),
     );
     // …and the bar did not move with it.
-    expect(tester.getRect(find.text('สร้างทริปของคุณ')), atRest);
+    expect(tester.getRect(find.text('1/5')), atRest);
   });
 }

@@ -14,11 +14,16 @@ class AppBottomNav extends StatelessWidget {
     required this.active,
     required this.onTap,
     required this.onCreate,
+    required this.onPunGuide,
   });
 
   final AppRoute active;
   final ValueChanged<AppRoute> onTap;
   final VoidCallback onCreate;
+
+  /// The ปันไกด์ slot. A callback rather than a route because writing a
+  /// ปันไกด์ starts at the photo picker, which needs the caller's `ref`.
+  final VoidCallback onPunGuide;
 
   /// The whole bar, drawn at four fifths of the `background_bottom_bar`
   /// artwork. The shape, the hump and the create button all take this, so the
@@ -96,14 +101,15 @@ class AppBottomNav extends StatelessWidget {
                     onTap: () => onTap(AppRoute.puntok),
                   )
                 else
-                  // The slot the design asks for, with nothing behind it yet:
-                  // ปันไกด์ has no screen of its own, and a tab that silently
-                  // went somewhere else would be worse than one that waits.
-                  const _NavItem(
+                  // With Puntok off, the slot is the way in to *writing* a
+                  // ปันไกด์ rather than a feed to read one. Nothing lights
+                  // it: the composer is a screen the nav does not follow the
+                  // traveller into.
+                  _NavItem(
                     asset: 'assets/icons/nav_punguide.svg',
                     label: 'ปันไกด์',
                     selected: false,
-                    onTap: null,
+                    onTap: onPunGuide,
                   ),
                 _NavItem(
                   asset: 'assets/icons/nav_profile.svg',
@@ -361,11 +367,9 @@ class _HumpedBarPainter extends CustomPainter {
       ..lineTo(0, _s(_shoulderY))
       ..cubicTo(0, _s(_shoulderPull), _s(_shoulderReach), top, corner, top)
       ..lineTo(cx - reach, top)
-      ..cubicTo(
-          cx - _s(42.796), top, cx - _s(32.975), _s(14.710), cx - _s(23.931),
-          _s(7.946))
-      ..cubicTo(
-          cx - _s(17.257), _s(2.955), cx - _s(8.974), 0, cx, 0)
+      ..cubicTo(cx - _s(42.796), top, cx - _s(32.975), _s(14.710),
+          cx - _s(23.931), _s(7.946))
+      ..cubicTo(cx - _s(17.257), _s(2.955), cx - _s(8.974), 0, cx, 0)
       ..close();
   }
 

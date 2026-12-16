@@ -107,14 +107,12 @@ GoRouter _router() => GoRouter(
         GoRoute(
           path: '/trips/:tripId/edit',
           name: AppRoute.editTrip.name,
-          builder: (_, state) =>
-              _Marker('edit:${state.params['tripId']}'),
+          builder: (_, state) => _Marker('edit:${state.params['tripId']}'),
         ),
         GoRoute(
           path: '/trips/:tripId',
           name: AppRoute.tripDetail.name,
-          builder: (_, state) =>
-              _Marker('detail:${state.params['tripId']}'),
+          builder: (_, state) => _Marker('detail:${state.params['tripId']}'),
         ),
       ],
     );
@@ -279,8 +277,7 @@ void main() {
 
     // And no second trip was written along the way.
     expect(
-      adapter.paths
-          .where((p) => p.endsWith('/drafts/draft-7/save')),
+      adapter.paths.where((p) => p.endsWith('/drafts/draft-7/save')),
       hasLength(1),
     );
   });
@@ -358,7 +355,8 @@ void main() {
     expect(find.text('2.3 กม. (ตรง)'), findsOneWidget);
   });
 
-  testWidgets('a card follows the destination the server named', (tester) async {
+  testWidgets('a card follows the destination the server named',
+      (tester) async {
     await _pumpChat(tester, _adapter(stream: _placesTurn));
     await _send(tester, 'หาคาเฟ่ใกล้ ๆ หน่อย');
 

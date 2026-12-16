@@ -108,8 +108,7 @@ void main() {
     expect(find.text('เปิด LINE ไม่สำเร็จ'), findsOneWidget);
   });
 
-  testWidgets('อื่น ๆ hands the message to the platform sheet',
-      (tester) async {
+  testWidgets('อื่น ๆ hands the message to the platform sheet', (tester) async {
     await open(tester);
     await tester.tap(find.text('อื่น ๆ'));
     await tester.pumpAndSettle();

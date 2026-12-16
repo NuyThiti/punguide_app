@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/theme/app_colors.dart';
@@ -7,6 +8,30 @@ import 'package:pluno/features/home/presentation/widgets/pun_guide_card.dart';
 import 'support/home_feed_fixtures.dart';
 
 /// The colour of the pill wrapped round [label].
+/// The fill of the type disc in the cover's top-left corner.
+Color typeBadgeColour(WidgetTester tester) {
+  final box = tester.widget<Container>(find.byKey(PunGuideCard.typeBadgeKey));
+  return (box.decoration! as BoxDecoration).color!;
+}
+
+/// The colour filter the disc's glyph is drawn through. `ColorFilter.mode`
+/// compares by value, so a test asserts the whole filter rather than trying
+/// to read a colour back out of it.
+ColorFilter? typeGlyphFilter(WidgetTester tester) {
+  return tester
+      .widget<SvgPicture>(
+        find.descendant(
+          of: find.byKey(PunGuideCard.typeBadgeKey),
+          matching: find.byType(SvgPicture),
+        ),
+      )
+      .colorFilter;
+}
+
+/// Where the disc sits, for the tests that care about the corner it took.
+Rect typeBadgeRect(WidgetTester tester) =>
+    tester.getRect(find.byKey(PunGuideCard.typeBadgeKey));
+
 Color chipColourOf(WidgetTester tester, String label) {
   final box = tester.widget<Container>(
     find.ancestor(of: find.text(label), matching: find.byType(Container)).first,
@@ -112,7 +137,7 @@ void main() {
     expect(find.textContaining('฿', findRichText: true), findsNothing);
   });
 
-  testWidgets('a plan wears the violet accent and says แผนทริป',
+  testWidgets('a plan wears the violet accent on its type disc',
       (tester) async {
     await tester.pumpWidget(
       _card(feedTrip(durationDays: 2, totalBudget: 2000),
@@ -120,11 +145,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('แผนทริป'), findsOneWidget);
+    // The disc says it with colour alone now — no word rides beside the
+    // glyph, so neither label is anywhere on the card.
+    expect(typeBadgeColour(tester), AppColors.cardPlanDisc);
+    expect(find.text('แผนทริป'), findsNothing);
     expect(find.text('คู่มือ'), findsNothing);
-    expect(chipColourOf(tester, '1 Km'), AppColors.cardPlanAccent);
-    expect(tester.widget<Text>(find.text('1 Km')).style!.color, Colors.white);
-    // Rendered as rich text so the bullet can be violet.
+    // The disc is the last solid violet on a plan; the pill under the photo
+    // is the pale blue the rest of the card moved to.
+    expect(chipColourOf(tester, '1 Km'), AppColors.cardPlanPill);
+    expect(
+      tester.widget<Text>(find.text('1 Km')).style!.color,
+      AppColors.cardPlanInk,
+    );
+    // Rendered as rich text so the band can space its own bullet.
     expect(
       find.textContaining('2 วัน', findRichText: true),
       findsOneWidget,
@@ -140,7 +173,7 @@ void main() {
     );
   });
 
-  testWidgets('a guide wears the lime accent and says คู่มือ', (tester) async {
+  testWidgets('a guide wears the lime accent on its type disc', (tester) async {
     await tester.pumpWidget(
       _card(
         TripListItem.fromJson(
@@ -151,14 +184,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('คู่มือ'), findsOneWidget);
+    expect(typeBadgeColour(tester), AppColors.cardGuideDisc);
+    expect(find.text('คู่มือ'), findsNothing);
     expect(find.text('แผนทริป'), findsNothing);
-    expect(chipColourOf(tester, '8.5 Km'), AppColors.cardGuideAccent);
-    // Violet on the lime, the same pairing the type pill above it uses — it
-    // read as plain dark here until the close-up reference settled it.
+    // The pill is a paler lime than the disc — four surfaces, one family.
+    expect(chipColourOf(tester, '8.5 Km'), AppColors.cardGuidePill);
+    // Violet on the lime, the same pairing every other lime surface uses.
     expect(
       tester.widget<Text>(find.text('8.5 Km')).style!.color,
-      AppColors.cardPlanAccent,
+      AppColors.cardGuideInk,
     );
     // A guide is measured in places, not days and money.
     expect(
@@ -401,7 +435,7 @@ void main() {
     expect(opens, 1);
   });
 
-  testWidgets('my own wall drops the creator pill', (tester) async {
+  testWidgets('my own wall drops the creator row', (tester) async {
     await tester.pumpWidget(
       _card(feedTrip(creatorName: 'makitravels'), isMine: true, onSave: null),
     );
@@ -410,60 +444,115 @@ void main() {
     // They know whose these are; the cover has better uses for the width.
     expect(find.text('makitravels'), findsNothing);
     // The type is still worth saying — it tells their own rows apart.
-    expect(find.text('แผนทริป'), findsOneWidget);
+    expect(typeBadgeColour(tester), AppColors.cardPlanDisc);
   });
 
-  testWidgets('the type pill wears the accent solid, in the top-left corner',
+  testWidgets('the type disc wears the accent solid, in the top-left corner',
       (tester) async {
     await tester.pumpWidget(_card(feedTrip()));
     await tester.pumpAndSettle();
 
-    // Filled with the accent, not the dark pill it used to share with the
-    // creator — and the label takes the colour that reads on it.
-    expect(chipColourOf(tester, 'แผนทริป'), AppColors.cardPlanAccent);
+    // Filled with the accent, and the glyph takes the colour that reads on
+    // it. A circle, not the labelled pill it used to be.
+    expect(typeBadgeColour(tester), AppColors.cardPlanDisc);
     expect(
-      tester.widget<Text>(find.text('แผนทริป')).style!.color,
-      Colors.white,
+      typeGlyphFilter(tester),
+      const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+    );
+    expect(
+      (tester
+              .widget<Container>(find.byKey(PunGuideCard.typeBadgeKey))
+              .decoration! as BoxDecoration)
+          .shape,
+      BoxShape.circle,
     );
 
     // Above the creator, and in the left half of the card.
     final card = tester.getRect(find.byType(PunGuideCard));
-    final type = tester.getTopLeft(find.text('แผนทริป'));
+    final type = typeBadgeRect(tester);
     final creator = tester.getTopLeft(find.text('makitravels'));
-    expect(type.dy, lessThan(creator.dy));
-    expect(type.dx - card.left, lessThan(card.width / 2));
+    expect(type.top, lessThan(creator.dy));
+    expect(type.left - card.left, lessThan(card.width / 2));
   });
 
-  testWidgets('a guide pill is lime with the violet back on top',
+  testWidgets('a guide disc is lime with the violet glyph on top',
       (tester) async {
     await tester.pumpWidget(
       _card(TripListItem.fromJson(feedTripJson(type: 'content'))),
     );
     await tester.pumpAndSettle();
 
-    expect(chipColourOf(tester, 'คู่มือ'), AppColors.cardGuideAccent);
+    expect(typeBadgeColour(tester), AppColors.cardGuideDisc);
     expect(
-      tester.widget<Text>(find.text('คู่มือ')).style!.color,
-      AppColors.cardPlanAccent,
+      typeGlyphFilter(tester),
+      const ColorFilter.mode(AppColors.cardGuideInk, BlendMode.srcIn),
     );
   });
 
-  testWidgets('the Top PunGuide badge shares the bottom line, not the top',
+  testWidgets('the Top PunGuide badge takes the corner opposite the type',
       (tester) async {
     await tester.pumpWidget(_card(feedTrip(), featured: true));
     await tester.pumpAndSettle();
 
-    // It sat top-left until the type pill took that corner.
-    final badge = tester.getTopLeft(find.text('Top PunGuide'));
-    final type = tester.getTopLeft(find.text('แผนทริป'));
-    final creator = tester.getTopLeft(find.text('makitravels'));
-    expect(badge.dy, greaterThan(type.dy));
-    expect((badge.dy - creator.dy).abs(), lessThan(4));
-    // And on the far side from the name.
-    expect(badge.dx, greaterThan(creator.dx));
+    // It rode the cover's bottom line until the facts band took that strip;
+    // now it shares the top with the type disc, at the far end.
+    final badge = tester.getRect(find.text('Top PunGuide'));
+    final type = typeBadgeRect(tester);
+    final band = tester.getRect(find.byKey(PunGuideCard.factsBandKey));
+    expect((badge.center.dy - type.center.dy).abs(), lessThan(6));
+    expect(badge.left, greaterThan(type.right));
+    expect(badge.bottom, lessThan(band.top));
   });
 
-  testWidgets("someone else's wall keeps the creator pill", (tester) async {
+  testWidgets('the style chips read the feed\'s Thai tags, not wire values',
+      (tester) async {
+    await tester.pumpWidget(
+      _card(
+        TripListItem.fromJson(<String, dynamic>{
+          ...feedTripJson(),
+          // What `GET /trips` actually sends: the labels the chips were
+          // picked by, plus whatever was typed into "+ เพิ่ม".
+          'tags': <String>['วัฒนธรรม', 'ไนท์ไลฟ์', 'สายมู', 'ช้อปปิ้ง'],
+        }),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final glyphs = tester
+        .widgetList<SvgPicture>(find.byType(SvgPicture))
+        .map((svg) => (svg.bytesLoader as SvgAssetLoader).assetName)
+        .where((name) => name.contains('/styles/'))
+        .toList();
+
+    // The first two the app knows a glyph for, in the order they arrived —
+    // "สายมู" is free text and has none, and the line has room for two.
+    expect(glyphs, <String>[
+      'assets/icons/styles/culture.svg',
+      'assets/icons/styles/nightlife.svg',
+    ]);
+  });
+
+  testWidgets('a trip whose tags are all free text wears no chips',
+      (tester) async {
+    await tester.pumpWidget(
+      _card(
+        TripListItem.fromJson(<String, dynamic>{
+          ...feedTripJson(),
+          'tags': <String>['สายมู', 'ถ่ายรูปสวย'],
+        }),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final glyphs = tester
+        .widgetList<SvgPicture>(find.byType(SvgPicture))
+        .map((svg) => (svg.bytesLoader as SvgAssetLoader).assetName)
+        .where((name) => name.contains('/styles/'));
+
+    expect(glyphs, isEmpty);
+  });
+
+  testWidgets("someone else's wall keeps the creator row", (tester) async {
     await tester.pumpWidget(_card(feedTrip(creatorName: 'makitravels')));
     await tester.pumpAndSettle();
 

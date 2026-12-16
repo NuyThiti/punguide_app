@@ -70,8 +70,10 @@ class CreatorCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
+                        // Down from the 18 this was drawn at: halved, then
+                        // taken back up 30%.
                         color: Colors.white,
-                        fontSize: 18,
+                        fontSize: 12,
                         height: 1.25,
                         fontWeight: FontWeight.w700,
                       ),
@@ -208,8 +210,11 @@ class _StylePill extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
+                // Down from the 13 this was drawn at: halved, then taken
+                // back up 30%. Still small for a 32pt pill, but it is the
+                // supporting line on the card, not its name.
                 color: AppColors.foreground,
-                fontSize: 13,
+                fontSize: 8.5,
                 fontWeight: FontWeight.w700,
               ),
             ),

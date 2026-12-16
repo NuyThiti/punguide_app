@@ -58,9 +58,13 @@ class PlacesApi {
     required double latitude,
     required double longitude,
     int? radiusMeters,
+    // At most 20 — the endpoint rejects more, since Google's nearby search
+    // returns no more than that for one call. Left out it is 10. For more
+    // than 20, use [suggestSections], whose limit counts per section.
     int? limit,
     List<PlaceCategory>? categories,
   }) async {
+    assert(limit == null || (limit > 0 && limit <= 20), 'limit is 1..20');
     final body = await _client.get<List<dynamic>>(
       '/places/suggest',
       query: <String, dynamic>{

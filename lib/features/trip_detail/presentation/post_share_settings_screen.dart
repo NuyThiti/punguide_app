@@ -210,7 +210,8 @@ class _PostShareSettingsScreenState
       // effect yet; the trip detail screen reads `moderation` itself once it
       // reloads, this is just the one-time heads-up for *this* save.
       final moderation = saved.moderation;
-      if (moderation != null && moderation.status != ModerationStatus.approved) {
+      if (moderation != null &&
+          moderation.status != ModerationStatus.approved) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(moderationMessage(moderation))),
         );

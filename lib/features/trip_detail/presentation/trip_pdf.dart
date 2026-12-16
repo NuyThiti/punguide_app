@@ -71,15 +71,14 @@ Future<Uint8List> buildTripPdf(ApiTrip trip, String link) async {
   pw.Widget heading(String text) => pw.Padding(
         padding: const pw.EdgeInsets.only(top: 18, bottom: 6),
         child: pw.Text(text,
-            style: pw.TextStyle(
-                font: bold, fontSize: 15, color: ink)),
+            style: pw.TextStyle(font: bold, fontSize: 15, color: ink)),
       );
 
   pw.Widget body(String text) => pw.Text(text,
       style: const pw.TextStyle(fontSize: 11, color: ink, lineSpacing: 3));
 
-  pw.Widget note(String text) => pw.Text(text,
-      style: const pw.TextStyle(fontSize: 10, color: muted));
+  pw.Widget note(String text) =>
+      pw.Text(text, style: const pw.TextStyle(fontSize: 10, color: muted));
 
   final sections = <pw.Widget>[];
   for (final content in trip.contents) {

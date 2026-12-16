@@ -46,6 +46,7 @@ class PublicUserProfile {
     required this.followsYou,
     required this.isMe,
     this.isBlocked = false,
+    this.isAiCreator = false,
     this.name,
     this.avatarUrl,
   });
@@ -64,6 +65,7 @@ class PublicUserProfile {
         followsYou: Json.boolean(json, 'followsYou'),
         isMe: Json.boolean(json, 'isMe'),
         isBlocked: Json.boolean(json, 'isBlocked'),
+        isAiCreator: Json.boolean(json, 'isAiCreator'),
       );
 
   final String id;
@@ -97,6 +99,11 @@ class PublicUserProfile {
   /// เลิกบล็อก banner instead. The other direction never shows — someone
   /// who blocked the caller answers 404, like an account that is gone.
   final bool isBlocked;
+
+  /// This account is an AI Influencer, not a person — the "Virtual Creator"
+  /// badge beside the name. Absent reads false, so a plain account and an
+  /// older server both show nothing.
+  final bool isAiCreator;
 
   String get displayName => name?.isNotEmpty == true ? name! : username;
 }

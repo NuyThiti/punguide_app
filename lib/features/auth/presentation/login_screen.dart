@@ -235,8 +235,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             height: 22,
                           ),
                           busy: _isSubmitting,
-                          onPressed:
-                              _isSubmitting ? null : _signInWithGoogle,
+                          onPressed: _isSubmitting ? null : _signInWithGoogle,
                         ),
                         const SizedBox(height: 13),
                         _AuthButton(

@@ -78,6 +78,7 @@ flutter:
     - assets/icons/
     - assets/icons/styles/
     - assets/images/
+    - assets/images/styles/
     - assets/videos/
 
   fonts:

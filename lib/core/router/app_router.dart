@@ -233,8 +233,7 @@ final appRouter = GoRouter(
         return _instantPage(
           state,
           CreatePostScreen(
-            initialAiImport:
-                args is CreatePostRouteArgs ? args.aiImport : null,
+            initialAiImport: args is CreatePostRouteArgs ? args.aiImport : null,
             initialManualImport:
                 args is CreatePostRouteArgs ? args.manualImport : null,
           ),

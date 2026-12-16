@@ -29,6 +29,15 @@ TripListItem feedTrip({
   int remixCount = 127,
   double? distanceKm,
   String type = 'plan_trip',
+
+  /// `ai`, `manual` or `remixed`; absent is a plan older than the column.
+  String? planMode,
+
+  /// An AI Influencer wrote the post, and the account itself is one. Two
+  /// separate flags on the wire, and a fixture can set either alone.
+  bool isAiGenerated = false,
+  bool isAiCreator = false,
+
   /// Where the row sits in the content check. Only `GET /trips/mine` sends
   /// this, and only to the owner, so most fixtures leave it out.
   Map<String, dynamic>? moderation,
@@ -52,6 +61,9 @@ TripListItem feedTrip({
         remixCount: remixCount,
         distanceKm: distanceKm,
         type: type,
+        planMode: planMode,
+        isAiGenerated: isAiGenerated,
+        isAiCreator: isAiCreator,
       ),
     });
 
@@ -83,6 +95,13 @@ Map<String, dynamic> feedTripJson({
   /// "video" marks the row as a Puntok clip, which is how the live feed tells
   /// one apart — the type stays `content`.
   String? coverMediaType,
+
+  /// The post was written by an AI Influencer.
+  bool isAiGenerated = false,
+
+  /// The account that owns it is one — nested under `creator`, not at the
+  /// row's root, which is where the detail endpoint puts the same flag.
+  bool isAiCreator = false,
 }) {
   return <String, dynamic>{
     'id': id,
@@ -119,7 +138,12 @@ Map<String, dynamic> feedTripJson({
         },
       },
     if (creatorName != null)
-      'creator': <String, dynamic>{'id': 'u-$id', 'name': creatorName},
+      'creator': <String, dynamic>{
+        'id': 'u-$id',
+        'name': creatorName,
+        if (isAiCreator) 'isAiCreator': true,
+      },
+    if (isAiGenerated) 'isAiGenerated': true,
     'isSaved': isSaved,
     'isLiked': false,
     'likeCount': likeCount,
@@ -136,6 +160,7 @@ Map<String, dynamic> feedTripJson({
 List<Override> homeOverrides(
   List<TripListItem> trips, {
   AuthSession? session = AuthSession.demo,
+
   /// The account's own profile read. Pass `_noProfile` to make it come back
   /// null, as a failed or still-loading read does.
 }) {
@@ -192,7 +217,6 @@ const _demoProfile = PublicUserProfile(
   isMe: true,
 );
 
-
 /// Overrides that let the profile render without a server: the traveller's
 /// own shelf, their bookmarks, and a session with no API behind it.
 List<Override> profileOverrides({
@@ -200,6 +224,7 @@ List<Override> profileOverrides({
   List<TripListItem> saved = const <TripListItem>[],
   List<TripListItem> albums = const <TripListItem>[],
   AuthSession? session = AuthSession.demo,
+
   /// The account's own profile read. Null makes it come back null, as a
   /// failed or still-loading read does.
   PublicUserProfile? me = _demoProfile,

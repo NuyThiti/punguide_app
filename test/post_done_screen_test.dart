@@ -104,8 +104,8 @@ void main() {
       of: find.text(label),
       matching: find.byType(Column),
     );
-    await tester.tap(
-        find.descendant(of: column.first, matching: find.byType(InkWell)));
+    await tester
+        .tap(find.descendant(of: column.first, matching: find.byType(InkWell)));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
   }
@@ -155,8 +155,7 @@ void main() {
     expect(launched.single.queryParameters['text'], 'ทริปน่าน\n$_link');
   });
 
-  testWidgets('อื่น ๆ hands the message to the platform sheet',
-      (tester) async {
+  testWidgets('อื่น ๆ hands the message to the platform sheet', (tester) async {
     await open(tester);
 
     await tapLabel(tester, 'อื่น ๆ');

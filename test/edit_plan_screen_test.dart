@@ -404,7 +404,7 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final label in [
-      'Active',
+      'สายจัดเต็ม',
       'รถสาธารณะ',
       'วัฒนธรรม',
       'อาหาร',
@@ -1361,7 +1361,7 @@ void main() {
       // The trip's brief is culture, food, nightlife at an active pace.
       await tapInSheet('อาหาร');
       await tapInSheet('ทะเล');
-      await tapInSheet('Chill');
+      await tapInSheet('สายชิล');
       await tester.tap(inSheet(find.byKey(tripIdentitySaveKey)));
       await tester.pumpAndSettle();
 

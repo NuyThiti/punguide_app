@@ -33,8 +33,7 @@ Future<Future<PhotoManageResult?> Function()> _open(WidgetTester tester,
 }
 
 void main() {
-  testWidgets('ticking photos swaps the bar to delete / move',
-      (tester) async {
+  testWidgets('ticking photos swaps the bar to delete / move', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);

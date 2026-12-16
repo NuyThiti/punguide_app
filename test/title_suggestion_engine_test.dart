@@ -5,7 +5,8 @@ import 'package:pluno/features/create_post/domain/models/post_draft.dart';
 import 'package:pluno/features/create_post/domain/services/title_category_resolver.dart';
 import 'package:pluno/features/create_post/domain/services/title_suggestion_engine.dart';
 
-PostPlace _place(String name, {String? category, String? area, String? address}) =>
+PostPlace _place(String name,
+        {String? category, String? area, String? address}) =>
     PostPlace(
         id: name, name: name, category: category, area: area, address: address);
 
@@ -19,14 +20,14 @@ void main() {
   group('resolver', () {
     test('no places, or places of unknown kind, are General', () {
       expect(resolver.ofPost(const []), C.general);
-      expect(resolver.ofPost([_place('บ้านเพื่อน', category: 'xyz')]),
-          C.general);
+      expect(
+          resolver.ofPost([_place('บ้านเพื่อน', category: 'xyz')]), C.general);
     });
 
     test('one place uses its own kind', () {
       expect(resolver.ofPost([_place('A', category: 'cafe')]), C.cafe);
-      expect(resolver.ofPost([_place('B', category: 'restaurant')]),
-          C.restaurant);
+      expect(
+          resolver.ofPost([_place('B', category: 'restaurant')]), C.restaurant);
       expect(resolver.ofPost([_place('C', category: 'lodging')]), C.hotel);
     });
 
@@ -61,8 +62,7 @@ void main() {
         final titles = engine.suggest(category);
         expect(titles.length, inInclusiveRange(3, 5), reason: category.name);
         expect(titles.toSet(), hasLength(titles.length));
-        expect(titles.any((t) => t.contains('{') || t.contains('}')),
-            isFalse);
+        expect(titles.any((t) => t.contains('{') || t.contains('}')), isFalse);
       }
     });
 

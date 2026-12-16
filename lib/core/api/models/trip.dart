@@ -60,12 +60,18 @@ class TripPlanBrief {
 /// Whoever made the trip, as shown on a feed card.
 @immutable
 class TripCreator {
-  const TripCreator({required this.id, required this.name, this.avatarUrl});
+  const TripCreator({
+    required this.id,
+    required this.name,
+    this.avatarUrl,
+    this.isAiCreator = false,
+  });
 
   factory TripCreator.fromJson(Map<String, dynamic> json) => TripCreator(
         id: Json.requiredString(json, 'id'),
         name: Json.requiredString(json, 'name'),
         avatarUrl: Json.string(json, 'avatarUrl'),
+        isAiCreator: Json.boolean(json, 'isAiCreator'),
       );
 
   static TripCreator? maybeFromJson(Object? value) {
@@ -80,6 +86,15 @@ class TripCreator {
   /// Falls back to the username when the account has no display name.
   final String name;
   final String? avatarUrl;
+
+  /// The account itself is an AI Influencer — there is no person behind it.
+  /// Absent means a human: a server that predates the column, or a plain
+  /// account, both read false.
+  ///
+  /// Not the same thing as [TripListItem.isAiGenerated], which is about the
+  /// *post*. A human can repost nothing of the kind, and an AI account's own
+  /// rows carry both.
+  final bool isAiCreator;
 }
 
 /// The owner of a full trip, with the head count the plan was built for.
@@ -90,6 +105,7 @@ class TripCustomer {
     required this.name,
     required this.groupSize,
     this.avatarUrl,
+    this.isAiCreator = false,
   });
 
   factory TripCustomer.fromJson(Map<String, dynamic> json) => TripCustomer(
@@ -97,6 +113,7 @@ class TripCustomer {
         name: Json.requiredString(json, 'name'),
         avatarUrl: Json.string(json, 'avatarUrl'),
         groupSize: Json.integer(json, 'groupSize') ?? 1,
+        isAiCreator: Json.boolean(json, 'isAiCreator'),
       );
 
   static TripCustomer? maybeFromJson(Object? value) {
@@ -112,6 +129,10 @@ class TripCustomer {
 
   /// The trip's `numPeople`.
   final int groupSize;
+
+  /// [TripCreator.isAiCreator], under the name `GET /trips/:id` gives the
+  /// owner. Same flag, same meaning — only the key around it differs.
+  final bool isAiCreator;
 }
 
 /// The plan a post hangs off, trimmed to what the row under the post needs.
@@ -188,6 +209,7 @@ class TripListItem {
     this.linkedTrip,
     this.moderation,
     this.planMode,
+    this.isAiGenerated = false,
   });
 
   factory TripListItem.fromJson(Map<String, dynamic> json) {
@@ -229,6 +251,7 @@ class TripListItem {
       linkedTrip: LinkedTrip.maybeFromJson(json['linkedTrip']),
       moderation: Moderation.maybeFromJson(json['moderation']),
       planMode: PlanMode.from(json['planMode']),
+      isAiGenerated: Json.boolean(json, 'isAiGenerated'),
       createdAt: Json.timestamp(json, 'createdAt') ?? DateTime.now(),
       updatedAt: Json.timestamp(json, 'updatedAt') ?? DateTime.now(),
     );
@@ -308,6 +331,15 @@ class TripListItem {
   /// null is "unknown", never "made by hand".
   final PlanMode? planMode;
 
+  /// An AI Influencer wrote this post. **The badge keyed on this one is not
+  /// optional** — a reader has to be able to tell that nobody went anywhere.
+  ///
+  /// Three AI flags meet on a card and none of them stands in for another:
+  /// this is the *post*, [TripCreator.isAiCreator] is the *account*, and
+  /// `planMode == PlanMode.ai` is a real person who used the wizard. Absent
+  /// reads false everywhere, so an older server simply shows no badge.
+  final bool isAiGenerated;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -346,6 +378,7 @@ class TripListItem {
         linkedTrip: linkedTrip,
         moderation: moderation,
         planMode: planMode,
+        isAiGenerated: isAiGenerated,
         createdAt: createdAt,
         updatedAt: updatedAt,
       );
@@ -472,6 +505,7 @@ class ApiTrip {
     this.canRemix,
     this.draftVisibility,
     this.moderation,
+    this.isAiGenerated = false,
   });
 
   factory ApiTrip.fromJson(Map<String, dynamic> json) => ApiTrip(
@@ -518,6 +552,7 @@ class ApiTrip {
         // submitted (Share, or a visibility-changing PATCH) — absent on a
         // draft that has never been shared.
         moderation: Moderation.maybeFromJson(json['moderation']),
+        isAiGenerated: Json.boolean(json, 'isAiGenerated'),
         mediaSummary: MediaSummary.fromJson(Json.asMap(json['mediaSummary'])),
         isSaved: Json.boolean(json, 'isSaved'),
         isLiked: Json.boolean(json, 'isLiked'),
@@ -600,6 +635,11 @@ class ApiTrip {
 
   /// Absent on trips that predate the column.
   final PlanMode? planMode;
+
+  /// [TripListItem.isAiGenerated] for the open trip: an AI Influencer wrote
+  /// it. The owner is then in [customer], whose `isAiCreator` says the same
+  /// of the account.
+  final bool isAiGenerated;
 
   /// Absent when the planner filled in no preferences at all.
   final TripPlanBrief? brief;

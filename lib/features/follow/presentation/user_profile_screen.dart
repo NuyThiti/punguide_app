@@ -7,6 +7,7 @@ import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/formatting/compact_count.dart';
 import '../../../shared/widgets/action_sheet.dart';
+import '../../../shared/widgets/ai_badges.dart';
 import '../../../shared/widgets/app_frame.dart';
 import '../../home/presentation/providers/home_feed_providers.dart';
 import '../../home/presentation/widgets/pun_guide_grid.dart';
@@ -270,11 +271,37 @@ class _UserHero extends ConsumerWidget {
               children: [
                 ProfileHeroAvatar(avatarImage: avatar),
                 const SizedBox(height: 12),
-                Text(
-                  profile.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: profileNameStyle,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        profile.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: profileNameStyle,
+                      ),
+                    ),
+                    // Beside the name, not under it: whether there is a
+                    // person behind this account is part of reading the
+                    // name, not a footnote to it.
+                    if (profile.isAiCreator) ...[
+                      const SizedBox(width: 6),
+                      const AiCreatorMark(size: 18),
+                      const SizedBox(width: 4),
+                      const Text(
+                        'Virtual Creator',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: false,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 3),
                 Row(

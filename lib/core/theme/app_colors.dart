@@ -33,6 +33,7 @@ class AppColors {
   static const navActive = Color(0xFFFF8569);
   static const navIconIdle = Color(0xFF2C2C2C);
   static const navLabelIdle = Color(0xFF777D79);
+
   /// The violet end of the brand sweep — the crown of the create button, the
   /// head of a lit label, and the foot of every nav glyph.
   static const brandViolet = Color(0xFF7C46FA);
@@ -125,6 +126,39 @@ class AppColors {
   /// the rest of the tallies stay the card's accent, so the one thing the
   /// traveller has actually done reads first.
   static const cardLiked = Color(0xFFF2456B);
+
+  /// The card as it was redrawn on 2026-12-15 (references 15 / 16). One
+  /// palette per type, four surfaces deep: the corner disc, the facts band
+  /// across the foot of the photo, the round style chips and the distance
+  /// pill, with `…Ink` the one colour every word on those surfaces is set in.
+  ///
+  /// A guide stays in the lime it always wore and writes in the app's own
+  /// violet. A plan left the solid violet behind for a cool blue that runs
+  /// into lavender across the band — the disc is still violet, so the two
+  /// types are still told apart at a glance in the corner.
+  static const cardGuideDisc = Color(0xFFD8FF54);
+  static const cardGuideBand = Color(0xFFE9FEA4);
+  static const cardGuideChip = Color(0xFFF6F0E5);
+  static const cardGuidePill = Color(0xFFECFCB4);
+  static const cardGuideInk = Color(0xFF5E27E0);
+
+  static const cardPlanDisc = Color(0xFF7C46FA);
+  static const cardPlanBandStart = Color(0xFFD4EBFF);
+  static const cardPlanBandEnd = Color(0xFFCFBEFF);
+  static const cardPlanChip = Color(0xFFECF1FF);
+  static const cardPlanPill = Color(0xFFE6F3FF);
+  static const cardPlanInk = Color(0xFF0246FF);
+
+  /// Who wrote it, under the photo: grey on a guide, the plan's own blue on
+  /// a plan. Lighter than the title on purpose — the name is read second.
+  static const cardCreatorGuide = Color(0xFF6E7570);
+  static const cardCreatorPlan = Color(0xFF2990F1);
+
+  /// The "Ai" disc that rides beside the type: violet running into teal,
+  /// left to right. Deliberately neither type's palette — it says something
+  /// about who wrote the post, not about what the post is.
+  static const cardAiDiscStart = Color(0xFF7C46FA);
+  static const cardAiDiscEnd = Color(0xFF45AEBF);
 
   /// ตัวกรอง sheet (Figma 2480-59246): the board darkened behind it, the
   /// grabber, and the peach a chosen chip wears.

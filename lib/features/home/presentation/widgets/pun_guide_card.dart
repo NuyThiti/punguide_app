@@ -6,19 +6,42 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../core/api/pluno_api.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/trip_facts.dart';
+import '../../../../shared/widgets/ai_badges.dart';
 import '../../../../shared/widgets/cover_image.dart';
+import '../../../create_trip/domain/plan_labels.dart';
 
-/// Two-per-row trip card, from Figma node 2480-48940.
+/// Two-per-row trip card, redrawn 2026-12-15 from references 15 / 16.
 ///
-/// The type and the creator ride on the cover; the row beneath the title
-/// leads with how far away the trip is. Every optional field the feed may
-/// omit — cover, distance, schedule, creator — drops out of the layout rather
-/// than blanking the card.
+/// The photo now carries almost nothing: a disc in the corner saying what the
+/// trip is, and a band of facts laid across its foot. Everything else moved
+/// down into the card's own white — who wrote it and what it is about on one
+/// line, the title under that, then how far away it is, where it goes and how
+/// many people have remixed it.
+///
+/// What changed, and why it is worth knowing when reading this file:
+///
+///  * the creator left the cover for a row of their own, with their style
+///    tags opposite them as round chips;
+///  * the duration and the price left the text block for the band, which is
+///    the card's one strong colour;
+///  * a plan's palette is no longer solid violet but a cool blue that runs
+///    into lavender — the corner disc stays violet, so the two types are
+///    still told apart where the eye lands first.
 ///
 /// [distanceLabel] and [featured] are passed in already resolved so the card
 /// stays a pure view: Home and the ไปกัน board work them out from the same
 /// feed, and Search leaves both off.
 class PunGuideCard extends StatelessWidget {
+  /// Lets a test take hold of the corner disc that says what the trip is.
+  /// It carries a glyph and no words, so there is no label to find it by.
+  static const typeBadgeKey = Key('trip-type-badge');
+
+  /// The band of facts across the foot of the photo.
+  static const factsBandKey = Key('trip-facts-band');
+
+  /// The "Ai" disc beside the type, on a post an AI Influencer wrote.
+  static const aiDiscKey = Key('trip-ai-disc');
+
   const PunGuideCard({
     super.key,
     required this.trip,
@@ -72,43 +95,41 @@ class PunGuideCard extends StatelessWidget {
   /// Report the post or block its creator, on a long press anywhere on the
   /// card. Walls of other people's trips pass it; it gives way to [onDelete]
   /// on a wall of the traveller's own.
-  ///
-  /// Deliberately no ⋯ on the cover any more: two cards per row leaves the
-  /// photo little enough room without a disc sitting on it, and the menu is
-  /// something a traveller reaches for rarely and on purpose. Long press is
-  /// the whole affordance now — [onDelete] still gets its own button, because
-  /// that one is reached often and there is no undo behind it.
   final VoidCallback? onMore;
 
   /// Whether this row belongs to the traveller looking at it.
   ///
   /// A wall of their own trips says so once, for the whole wall. Two things
-  /// turn on it: the creator pill goes (they know whose these are, and the
-  /// cover has better uses for the width), and a tally nobody has added to
-  /// disappears instead of leaving a bare icon they cannot act on.
+  /// turn on it: the creator row goes (they know whose these are), and a
+  /// tally nobody has added to disappears instead of leaving a bare icon they
+  /// cannot act on.
   final bool isMine;
 
   /// Only the cover has a fixed shape; the card is as tall as its own text.
   ///
-  /// A tenth taller than the 0.97 square it used to be — the photo is what
-  /// the wall is read for, so it takes the extra height, not the text.
-  static const double coverAspectRatio = 0.88;
+  /// Taller than the 1.09 the reference was drawn at — the photo was given
+  /// back 30% of its height, which puts it a little taller than it is wide
+  /// again. The band and the three lines under it are unchanged, so the
+  /// whole card grows by exactly what the photo took.
+  static const double coverAspectRatio = 1.09 / 1.3;
 
   /// Shared with [PuntokCard], which sits in the same walls — two radii on
   /// one wall reads as a mistake.
-  static const double cornerRadius = 6;
+  static const double cornerRadius = 8;
 
-  /// Breathing room round the title, the place line and the counts. The
-  /// cover has none: it runs to the card's own edge.
-  static const double contentPadding = 3.8;
+  /// Breathing room round the creator row, the title and the place line. The
+  /// cover and its band have none: they run to the card's own edge.
+  static const double contentPadding = 5;
 
-  /// The cover's corner holds delete and nothing else.
+  /// What this trip's four surfaces are painted in.
+  _CardPalette get _palette =>
+      trip.type.isPost ? _CardPalette.guide : _CardPalette.plan;
+
+  /// The cover's corner holds delete, or the Top PunGuide badge.
   ///
-  /// Bookmarking moved down to the counts row, where the save tally already
-  /// sits — one place to read the number and one place to change it, instead
-  /// of a button up here that said the same thing twice. ⋯ left the corner
-  /// too; see [onMore].
-  Widget? _corner(BuildContext context) {
+  /// Never both: a wall of the traveller's own trips is the only one that
+  /// passes [onDelete], and it does not mark anything featured.
+  Widget? _corner() {
     if (onDelete case final onDelete?) {
       return _CornerButton(
         icon: Icons.delete_outline,
@@ -117,19 +138,13 @@ class PunGuideCard extends StatelessWidget {
         onTap: onDelete,
       );
     }
-    return null;
+    return featured ? const _FeaturedBadge() : null;
   }
 
   @override
   Widget build(BuildContext context) {
     final cover = trip.coverImage?.urls.large;
-    final guide = trip.type.isPost;
-    // One accent per card: the chip in front of the type label and the
-    // distance pill are the same colour, so the type reads at a glance.
-    final accent = guide ? AppColors.cardGuideAccent : AppColors.cardPlanAccent;
-    // What reads on top of that accent, in the type pill and again in the
-    // distance chip: the lime wants the violet back, the violet wants white.
-    final onAccent = guide ? AppColors.cardPlanAccent : Colors.white;
+    final palette = _palette;
 
     return GestureDetector(
       onTap: onTap,
@@ -138,9 +153,7 @@ class PunGuideCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: Colors.white,
-          // Seventy per cent off the 20 it wore: the reference's cards are
-          // all but square-cornered, and the cover fills more of them for it.
-          borderRadius: BorderRadius.circular(PunGuideCard.cornerRadius),
+          borderRadius: BorderRadius.circular(cornerRadius),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.07),
@@ -162,65 +175,42 @@ class PunGuideCard extends StatelessWidget {
                     CoverImage(source: cover, fit: BoxFit.cover)
                   else
                     const _MissingCover(),
-                  // Keeps the pills legible over a bright sky or a beach.
-                  const _CoverScrim(),
-                  // The type is the first thing to read, so it takes the
-                  // corner the eye starts in and wears the accent solid
-                  // rather than hiding inside the dark pill it used to share
-                  // with the creator.
+                  // No scrim any more: nothing on the photo is bare type.
+                  // Every mark up here carries its own fill.
                   Positioned(
-                    top: 10,
-                    left: 10,
-                    // Room kept for the delete disc opposite, nothing more:
-                    // the Top PunGuide badge moved to the bottom corner so a
-                    // type word never has to share this line with it.
-                    right: onDelete == null ? 10 : 48,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _TypePill(
-                        guide: guide,
-                        accent: accent,
-                        onAccent: onAccent,
-                      ),
-                    ),
-                  ),
-                  if (_corner(context) case final corner?)
-                    Positioned(top: 10, right: 10, child: corner),
-                  // The bottom line: who made it on the left, and the badge
-                  // on the right. The badge sat up top until the type pill
-                  // took that corner, and two pills there left neither room
-                  // to say its whole word on a card half a phone wide.
-                  Positioned(
-                    left: 10,
-                    right: 10,
-                    bottom: 10,
+                    top: 7,
+                    left: 7,
+                    // Room kept for whatever took the opposite corner.
+                    right: _corner() == null ? 7 : 44,
                     child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Whose trip this is only tells the traveller
-                        // something on someone else's wall. Expanded rather
-                        // than Flexible so the badge is pushed to the far
-                        // end even when the name beside it bows out — see
-                        // [_CreatorPill], which decides that for itself.
-                        if (!isMine)
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _CreatorPill(creator: trip.creator),
-                            ),
-                          )
-                        else
-                          const Spacer(),
-                        if (featured) ...[
-                          const SizedBox(width: 6),
-                          // Flexible, because on the narrowest phone the
-                          // badge is wider than the half-card line it sits
-                          // on. It never truncates at a real width; this is
-                          // what keeps the bottom of the cover from
-                          // overflowing when one does not fit.
-                          const Flexible(child: _FeaturedBadge()),
+                        _TypeDisc(guide: trip.type.isPost, palette: palette),
+                        // An AI Influencer wrote this. The words that used to
+                        // ride here ("สร้างโดย AI") do not fit a card half a
+                        // phone wide beside everything else the corner now
+                        // holds; the open post still spells it out in full.
+                        if (trip.isAiGenerated) ...[
+                          const SizedBox(width: 5),
+                          const _AiDisc(),
+                        ],
+                        // A real traveller's own plan, laid out by the
+                        // wizard. Last, and Flexible, so it is what gives way
+                        // on the rare card wearing all three.
+                        if (trip.planMode == PlanMode.ai) ...[
+                          const SizedBox(width: 5),
+                          const Flexible(child: AiPlanChip()),
                         ],
                       ],
                     ),
+                  ),
+                  if (_corner() case final corner?)
+                    Positioned(top: 7, right: 7, child: corner),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _FactsBand(trip: trip, palette: palette),
                   ),
                 ],
               ),
@@ -228,39 +218,45 @@ class PunGuideCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 contentPadding,
+                7,
                 contentPadding,
-                contentPadding,
-                contentPadding + 2,
+                10,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Whose trip this is only tells the traveller something on
+                  // someone else's wall. On their own the row goes entirely,
+                  // style chips included — they are the creator's shorthand,
+                  // not the trip's.
+                  if (!isMine) ...[
+                    _CreatorLine(trip: trip, palette: palette),
+                    const SizedBox(height: 9),
+                  ],
                   Text(
                     trip.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppColors.cardTitle,
-                      fontSize: 14,
+                      fontSize: 15,
                       height: 1.25,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 11),
                   _PlaceLine(
                     destination: trip.destination,
                     distanceLabel: distanceLabel,
-                    accent: accent,
-                    onAccent: onAccent,
-                  ),
-                  const SizedBox(height: 6),
-                  _StatsLine(
-                    trip: trip,
-                    saved: saved ?? trip.isSaved,
-                    liked: liked ?? trip.isLiked,
-                    onSave: onSave,
-                    onLike: onLike,
-                    isMine: isMine,
+                    palette: palette,
+                    tallies: _Tallies(
+                      trip: trip,
+                      saved: saved ?? trip.isSaved,
+                      liked: liked ?? trip.isLiked,
+                      onSave: onSave,
+                      onLike: onLike,
+                      isMine: isMine,
+                    ),
                   ),
                 ],
               ),
@@ -270,6 +266,68 @@ class PunGuideCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The four surfaces a card paints, in the one type's colours.
+///
+/// Held as a value rather than read off [AppColors] at each use so a widget
+/// deep in the card cannot pick the lime band and the blue pill by mistake.
+@immutable
+class _CardPalette {
+  const _CardPalette({
+    required this.disc,
+    required this.band,
+    required this.bandEnd,
+    required this.chip,
+    required this.pill,
+    required this.ink,
+    required this.creator,
+  });
+
+  static const guide = _CardPalette(
+    disc: AppColors.cardGuideDisc,
+    band: AppColors.cardGuideBand,
+    // Flat: only a plan's band moves across the card.
+    bandEnd: AppColors.cardGuideBand,
+    chip: AppColors.cardGuideChip,
+    pill: AppColors.cardGuidePill,
+    ink: AppColors.cardGuideInk,
+    creator: AppColors.cardCreatorGuide,
+  );
+
+  static const plan = _CardPalette(
+    disc: AppColors.cardPlanDisc,
+    band: AppColors.cardPlanBandStart,
+    bandEnd: AppColors.cardPlanBandEnd,
+    chip: AppColors.cardPlanChip,
+    pill: AppColors.cardPlanPill,
+    ink: AppColors.cardPlanInk,
+    creator: AppColors.cardCreatorPlan,
+  );
+
+  /// The corner disc, and the only place a plan is still solid violet.
+  final Color disc;
+
+  /// The band across the foot of the photo, left edge to right edge.
+  final Color band;
+  final Color bandEnd;
+
+  /// The round style chips beside the creator's name.
+  final Color chip;
+
+  /// The distance pill on the place line.
+  final Color pill;
+
+  /// Every word written on [band], [chip] and [pill], and the style glyphs.
+  final Color ink;
+
+  /// The creator's name, which is on the card's own white rather than on one
+  /// of the four surfaces, and so is not [ink].
+  final Color creator;
+
+  /// What a glyph drawn on [disc] is painted in: the lime wants the violet
+  /// back, the violet wants white.
+  Color get onDisc => disc == AppColors.cardGuideDisc ? ink : Colors.white;
 }
 
 /// "3.5K" — compact enough for a card half a phone wide.
@@ -293,28 +351,6 @@ class _MissingCover extends StatelessWidget {
       color: Color(0xFFEDEAE6),
       child: Center(
         child: Icon(Icons.photo_outlined, color: Color(0xFFB4ADA6), size: 26),
-      ),
-    );
-  }
-}
-
-class _CoverScrim extends StatelessWidget {
-  const _CoverScrim();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          stops: const [0, 0.38, 1],
-          colors: [
-            Colors.black.withValues(alpha: 0.55),
-            Colors.black.withValues(alpha: 0.12),
-            Colors.transparent,
-          ],
-        ),
       ),
     );
   }
@@ -382,87 +418,129 @@ class _CornerButton extends StatelessWidget {
   }
 }
 
-/// The dark pill the cover's two labels share.
-class _CoverPill extends StatelessWidget {
-  const _CoverPill({required this.leading, required this.label});
+/// What the trip is, in the cover's top-left corner: a disc in the type's
+/// own colour carrying its glyph and nothing else.
+class _TypeDisc extends StatelessWidget {
+  const _TypeDisc({required this.guide, required this.palette});
 
-  final Widget leading;
-  final Widget label;
+  final bool guide;
+  final _CardPalette palette;
+
+  static const double _size = 22;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(3, 3, 9, 3),
-      decoration: BoxDecoration(
-        color: AppColors.cardCoverPill.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(99),
-      ),
-      // ClipRect so a pill squeezed below even its badge width trims rather
-      // than painting outside itself — two pills on one cover can get that
-      // tight at 320pt.
-      child: ClipRect(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [leading, const SizedBox(width: 5), Flexible(child: label)],
-        ),
+      key: PunGuideCard.typeBadgeKey,
+      width: _size,
+      height: _size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: palette.disc, shape: BoxShape.circle),
+      child: SvgPicture.asset(
+        guide ? 'assets/icons/trip_guide.svg' : 'assets/icons/trip_plan.svg',
+        width: 12,
+        height: 12,
+        colorFilter: ColorFilter.mode(palette.onDisc, BlendMode.srcIn),
       ),
     );
   }
 }
 
-/// "คู่มือ" or "แผนทริป", behind a badge in the card's accent.
-/// What the trip is, in the cover's top-left corner.
+/// The "Ai" disc: an AI Influencer wrote this post.
 ///
-/// Solid accent rather than the dark pill it used to share with the creator:
-/// up here it is the one label that has to carry across a thumbnail, and the
-/// colour says as much as the word does — lime is a guide, violet is a plan.
-class _TypePill extends StatelessWidget {
-  const _TypePill({
-    required this.guide,
-    required this.accent,
-    required this.onAccent,
-  });
+/// Its own gradient rather than either type's palette, because it says
+/// something about who is speaking, not about what the trip is.
+class _AiDisc extends StatelessWidget {
+  const _AiDisc();
 
-  final bool guide;
-  final Color accent;
-
-  /// The glyph and the label both take this — one colour, so the pill reads
-  /// as a single object rather than an icon sitting next to a word.
-  final Color onAccent;
+  static const double _size = 22;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(5.75, 2.3, 6.9, 2.3),
+      key: PunGuideCard.aiDiscKey,
+      width: _size,
+      height: _size,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [AppColors.cardAiDiscStart, AppColors.cardAiDiscEnd],
+        ),
+      ),
+      child: SvgPicture.asset(
+        'assets/icons/ai_wordmark.svg',
+        width: 12,
+        height: 11,
+        colorFilter: const ColorFilter.mode(Colors.white, BlendMode.srcIn),
+      ),
+    );
+  }
+}
+
+/// How long the trip is and what it costs, laid across the foot of the photo.
+///
+/// The card's one strong colour. A plan's runs blue into lavender from edge
+/// to edge; a guide's is flat lime.
+///
+/// A trip with nothing to say — a post with no located sections, a plan with
+/// neither dates nor a price — leaves the band off rather than drawing an
+/// empty strip of colour over the photo.
+class _FactsBand extends StatelessWidget {
+  const _FactsBand({required this.trip, required this.palette});
+
+  final TripListItem trip;
+  final _CardPalette palette;
+
+  static const double height = 27;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = tripFactsParts(trip);
+    if (parts.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      key: PunGuideCard.factsBandKey,
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
-        color: accent,
-        borderRadius: BorderRadius.circular(99),
+        gradient: LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [palette.band, palette.bandEnd],
+        ),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          SvgPicture.asset(
-            guide
-                ? 'assets/icons/trip_guide.svg'
-                : 'assets/icons/trip_plan.svg',
-            width: 10.35,
-            height: 10.35,
-            colorFilter: ColorFilter.mode(onAccent, BlendMode.srcIn),
+          Container(
+            width: 15,
+            height: 15,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.payments_outlined, size: 10, color: palette.ink),
           ),
-          const SizedBox(width: 3.45),
-          Flexible(
-            child: Text(
-              guide ? 'คู่มือ' : 'แผนทริป',
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  for (final (index, fact) in parts.indexed) ...[
+                    if (index > 0) const TextSpan(text: '  •  '),
+                    TextSpan(text: fact),
+                  ],
+                ],
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: onAccent,
-                // Every metric on this pill is the halved set grown back by
-                // 15%: the label was legible but the pill had shrunk past
-                // what the cover's top-left corner can carry.
-                fontSize: 10.35,
+                color: palette.ink,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
-                height: 1.1,
               ),
             ),
           ),
@@ -472,71 +550,147 @@ class _TypePill extends StatelessWidget {
   }
 }
 
-/// Avatar and name, on the same pill as the type.
-class _CreatorPill extends StatelessWidget {
-  const _CreatorPill({required this.creator});
+/// Who wrote it on the left, what they travel for on the right.
+class _CreatorLine extends StatelessWidget {
+  const _CreatorLine({required this.trip, required this.palette});
 
-  /// Absent once the owner deletes their account.
-  final TripCreator? creator;
+  final TripListItem trip;
+  final _CardPalette palette;
 
-  /// Under this the pill is an avatar and an ellipsis, which says less than
-  /// nothing. A narrow card that is also wearing the Top PunGuide badge runs
-  /// out of line here, and drops the name rather than crushing it: the badge
-  /// is the rarer thing to say, so it keeps the room.
-  static const double _minWidth = 56;
+  static const double _avatar = 18;
+
+  /// At most two chips: a trip can carry half a dozen tags and the line has
+  /// room for two without crowding the name off it.
+  static const int _maxStyles = 2;
+
+  /// The styles that ship with artwork. `adventure` has a label but no file,
+  /// so it is dropped rather than thrown at the asset bundle.
+  static const _drawn = <TravelStyle>{
+    TravelStyle.beach,
+    TravelStyle.mountain,
+    TravelStyle.nature,
+    TravelStyle.local,
+    TravelStyle.culture,
+    TravelStyle.food,
+    TravelStyle.cafe,
+    TravelStyle.nightlife,
+    TravelStyle.shopping,
+  };
+
+  /// The trip's tags, as far as they are styles the app has a glyph for.
+  ///
+  /// `tags` is styles and custom styles already merged, and the feed sends
+  /// them as the **Thai labels** the chips were picked by ("วัฒนธรรม"), not
+  /// as the wire values. So this reads [styleByLabel] first and only falls
+  /// back to [TravelStyle.from] — a tag that is neither (anything typed into
+  /// "+ เพิ่ม") simply has no glyph and drops out.
+  List<TravelStyle> get _styles {
+    final seen = <TravelStyle>{};
+    for (final tag in trip.tags) {
+      final style = styleByLabel[tag.trim()] ?? TravelStyle.from(tag);
+      if (style != null && _drawn.contains(style)) seen.add(style);
+      if (seen.length == _maxStyles) break;
+    }
+    return seen.toList(growable: false);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) => constraints.maxWidth < _minWidth
-          ? const SizedBox.shrink()
-          : _pill(),
+    final creator = trip.creator;
+    final avatar = creator?.avatarUrl;
+    final face = Container(
+      width: _avatar,
+      height: _avatar,
+      clipBehavior: Clip.antiAlias,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: Color(0xFFE6E2DC),
+        shape: BoxShape.circle,
+      ),
+      child: avatar != null
+          ? CoverImage(source: avatar, fit: BoxFit.cover)
+          : const Icon(Icons.person, size: 11, color: Colors.white),
+    );
+
+    return Row(
+      children: [
+        if (creator?.isAiCreator != true)
+          face
+        else
+          // Low and to the right, overlapping the rim — the same corner the
+          // ครีเอเตอร์ rail puts it on, so the mark means one thing wherever
+          // a face appears.
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              face,
+              const Positioned(
+                right: -2,
+                bottom: -1,
+                child: AiCreatorMark(size: 10),
+              ),
+            ],
+          ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            creator?.name ?? 'ผู้ใช้ที่ถูกลบ',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.creator,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        for (final style in _styles) ...[
+          const SizedBox(width: 4),
+          _StyleChip(style: style, palette: palette),
+        ],
+      ],
     );
   }
+}
 
-  Widget _pill() {
-    final avatar = creator?.avatarUrl;
+/// One round chip carrying a travel style's glyph and no words.
+class _StyleChip extends StatelessWidget {
+  const _StyleChip({required this.style, required this.palette});
 
-    return _CoverPill(
-      leading: Container(
-        width: 18,
-        height: 18,
-        clipBehavior: Clip.antiAlias,
-        alignment: Alignment.center,
-        decoration: const BoxDecoration(
-          color: Colors.white24,
-          shape: BoxShape.circle,
-        ),
-        child: avatar != null
-            ? CoverImage(source: avatar, fit: BoxFit.cover)
-            : const Icon(Icons.person, size: 11, color: Colors.white),
-      ),
-      label: Text(
-        creator?.name ?? 'ผู้ใช้ที่ถูกลบ',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-        ),
+  final TravelStyle style;
+  final _CardPalette palette;
+
+  static const double _size = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: _size,
+      height: _size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: palette.chip, shape: BoxShape.circle),
+      child: SvgPicture.asset(
+        'assets/icons/styles/${style.wire}.svg',
+        width: 10,
+        height: 10,
+        colorFilter: ColorFilter.mode(palette.ink, BlendMode.srcIn),
       ),
     );
   }
 }
 
-/// The distance chip in the card's accent, then where the trip goes.
+/// How far away, where it goes, and the tallies — the card's last line.
 class _PlaceLine extends StatelessWidget {
   const _PlaceLine({
     required this.destination,
-    required this.accent,
-    required this.onAccent,
+    required this.palette,
+    required this.tallies,
     this.distanceLabel,
   });
 
   final String destination;
-  final Color accent;
-  final Color onAccent;
+  final _CardPalette palette;
+  final Widget tallies;
   final String? distanceLabel;
 
   @override
@@ -544,28 +698,35 @@ class _PlaceLine extends StatelessWidget {
     return Row(
       children: [
         if (distanceLabel case final label?) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-            decoration: BoxDecoration(
-              color: accent,
-              borderRadius: BorderRadius.circular(99),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: onAccent,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+          // Flexible, not free-standing: a distance is three characters at
+          // any real width, but the line it shares has a place name and three
+          // tallies on it and nothing here may push them off the card.
+          Flexible(
+            child: Container(
+              height: 16,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: palette.pill,
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.ink,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
         ],
-        const Icon(
-          Icons.location_on,
-          size: 12,
-          color: AppColors.cardPlanAccent,
-        ),
+        const Icon(Icons.location_on_outlined,
+            size: 11, color: AppColors.cardFacts),
         const SizedBox(width: 2),
         Expanded(
           child: Text(
@@ -573,30 +734,28 @@ class _PlaceLine extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              color: AppColors.cardPlanAccent,
-              fontSize: 11,
+              color: AppColors.cardFacts,
+              fontSize: 10.5,
               fontWeight: FontWeight.w500,
             ),
           ),
         ),
+        const SizedBox(width: 4),
+        tallies,
       ],
     );
   }
 }
 
-/// What the trip is made of on the left, remixes, hearts and the bookmark on
-/// the right.
+/// Remixes, hearts and the bookmark, right-aligned on the place line.
 ///
-/// The left half is [tripFactsLine], so a post prints its places where a plan
-/// prints its days and budget rather than leaving the line blank.
-///
-/// The right half is three tallies in one row, in the order the traveller is
-/// likeliest to reach for them: how many people have remixed the trip, how
-/// many have hearted it, and how many have bookmarked it. Each carries its own
-/// count — `remixCount`, `likeCount`, `saveCount` — and the heart and the
-/// bookmark move theirs by one for the traveller's own unsent tap.
-class _StatsLine extends StatelessWidget {
-  const _StatsLine({
+/// The reference draws the remix tally alone. The heart and the bookmark are
+/// kept because dropping them would take the only way to save or like a trip
+/// from the wall — they are buttons, not decoration. Each carries its own
+/// count, and the heart and the bookmark move theirs by one for the
+/// traveller's own unsent tap.
+class _Tallies extends StatelessWidget {
+  const _Tallies({
     required this.trip,
     required this.saved,
     required this.liked,
@@ -622,10 +781,6 @@ class _StatsLine extends StatelessWidget {
   bool _shows(int count) => count > 0 || !isMine;
 
   /// What the heart should read, with the traveller's own unsent tap counted.
-  ///
-  /// The row was fetched with `likeCount`/`isLiked` as they stood then; a tap
-  /// since is held outside the row, so the number has to be moved here or it
-  /// would sit still while the heart fills.
   int get _likeCount {
     if (liked == trip.isLiked) return trip.likeCount;
     return liked ? trip.likeCount + 1 : math.max(0, trip.likeCount - 1);
@@ -637,8 +792,6 @@ class _StatsLine extends StatelessWidget {
     return saved ? trip.saveCount + 1 : math.max(0, trip.saveCount - 1);
   }
 
-  /// The tallies this card actually shows, left to right. Built as a list so
-  /// the gaps between them do not have to restate which ones are present.
   List<Widget> get _tallies {
     return <Widget>[
       if (_shows(trip.remixCount))
@@ -650,8 +803,6 @@ class _StatsLine extends StatelessWidget {
           activeColor: liked ? AppColors.cardLiked : null,
           onTap: onLike,
         ),
-      // On their own card the bookmark is a readout like the others: there is
-      // nothing to save, but how many people did is still worth seeing.
       if (_shows(_saveCount))
         _Stat(
           icon: saved ? Icons.bookmark : Icons.bookmark_border,
@@ -664,51 +815,23 @@ class _StatsLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text.rich(
-            TextSpan(
-              children: [
-                for (final (index, fact) in tripFactsParts(trip).indexed) ...[
-                  if (index > 0)
-                    const TextSpan(
-                      text: ' • ',
-                      style: TextStyle(color: AppColors.cardPlanAccent),
-                    ),
-                  TextSpan(text: fact),
-                ],
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppColors.cardFacts,
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
+    return ConstrainedBox(
+      // Capped so a long place name can never push the counts off a 320pt
+      // phone, and so the counts can never crush the place name either.
+      constraints: const BoxConstraints(maxWidth: 98),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerRight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (index, tally) in _tallies.indexed) ...[
+              if (index > 0) const SizedBox(width: 7),
+              tally,
+            ],
+          ],
         ),
-        const SizedBox(width: 6),
-        ConstrainedBox(
-          // Capped so a long duration + budget run can never push the counts
-          // off a 320pt phone. Wider than it was, for the third tally.
-          constraints: const BoxConstraints(maxWidth: 104),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (index, tally) in _tallies.indexed) ...[
-                  if (index > 0) const SizedBox(width: 8),
-                  tally,
-                ],
-              ],
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -730,7 +853,7 @@ class _Stat extends StatelessWidget {
   final int? count;
 
   /// What the icon wears once the traveller has tapped it. Null leaves it the
-  /// card's own accent, which is how every untapped tally reads.
+  /// card's own violet, which is how every untapped tally reads.
   final Color? activeColor;
 
   /// Null leaves the tally inert, which is the case for every one but the
@@ -743,14 +866,14 @@ class _Stat extends StatelessWidget {
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 13, color: activeColor ?? AppColors.cardPlanAccent),
+        Icon(icon, size: 12, color: activeColor ?? AppColors.cardPlanAccent),
         if (count != null && count > 0) ...[
           const SizedBox(width: 3),
           Text(
             compactCount(count),
             style: const TextStyle(
               color: AppColors.cardFacts,
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -765,7 +888,7 @@ class _Stat extends StatelessWidget {
         // and so the padding counts as part of the target.
         behavior: HitTestBehavior.opaque,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
           child: row,
         ),
       );

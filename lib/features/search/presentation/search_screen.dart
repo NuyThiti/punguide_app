@@ -7,8 +7,6 @@ import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_bottom_nav.dart';
 import '../../../shared/widgets/app_frame.dart';
-import '../../../shared/widgets/create_sheet.dart';
-import '../../create_post/presentation/start_punguide_post.dart';
 import '../../auth/presentation/providers/auth_providers.dart';
 import '../../home/presentation/providers/home_feed_providers.dart';
 import '../../home/presentation/widgets/destination_card.dart';
@@ -18,6 +16,7 @@ import '../../safety/presentation/safety_actions.dart';
 import '../../trips/presentation/providers/trip_like_providers.dart';
 import '../../trips/presentation/trip_like_action.dart';
 import 'providers/search_providers.dart';
+import '../../create_post/presentation/start_punguide_post.dart';
 
 /// Search over the public trip feed.
 ///
@@ -138,14 +137,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             child: AppBottomNav(
               active: AppRoute.search,
               onTap: (route) => context.goNamed(route.name),
-              onCreate: () => openCreateSheet(
-                context,
-                onOwnPlan: () => context.goNamed(AppRoute.createTrip.name),
-                onPost: () => startPunGuidePost(context, ref),
-                onPuntok: () => context.goNamed(AppRoute.createPuntok.name),
-                onUnavailable: (message) => ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(message))),
-              ),
+              onCreate: () => context.goNamed(AppRoute.createTrip.name),
+              onPunGuide: () => startPunGuidePost(context, ref),
             ),
           ),
         ],

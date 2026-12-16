@@ -66,12 +66,36 @@ void main() {
     expect(find.text('อยากไปไหน บอกเรามาเลย'), findsOneWidget);
     expect(find.text('ไปกัน'), findsOneWidget);
     expect(find.text('ปันไกด์'), findsOneWidget);
-    // Each is both a category chip and a section heading.
-    expect(find.text('จุดหมายยอดนิยม'), findsNWidgets(2));
-    expect(find.text('Ai ครีเอเตอร์'), findsNWidgets(2));
-    // Only the heading: the fourth chip is past the end of the scrolling row
-    // at this width, so it is not built until the row is dragged.
-    expect(find.text('ปันไกด์ยอดนิยม'), findsOneWidget);
+    // One each: the category chips that used to double every heading went
+    // with the redesign, leaving the tab row as Home's only filter.
+    expect(find.text('จุดหมายยอดนิยม'), findsOneWidget);
+    expect(find.text('Ai ครีเอเตอร์'), findsOneWidget);
+    // The wall's own heading, which unlike the rails' two offers no
+    // ดูทั้งหมด — there is nowhere further to go.
+    expect(find.text('ปันไกด์ยอดนิยมทั้งหมด'), findsOneWidget);
+    expect(find.text('ดูทั้งหมด'), findsNWidgets(2));
+    // The four tabs, ทั้งหมด first and lit.
+    for (final label in ['ทั้งหมด', 'แผนทริป', 'Ai แผนทริป', 'ไกด์บุ๊ก']) {
+      expect(
+        find.descendant(
+          of: find.byType(PunGuideTabs),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+        reason: label,
+      );
+    }
+    // ไกด์บุ๊ก sits last, after Ai แผนทริป.
+    double tabX(String label) => tester
+        .getCenter(find
+            .descendant(
+              of: find.byType(PunGuideTabs),
+              matching: find.text(label),
+            )
+            .first)
+        .dx;
+    expect(tabX('ไกด์บุ๊ก'), greaterThan(tabX('Ai แผนทริป')));
+    expect(tabX('Ai แผนทริป'), greaterThan(tabX('แผนทริป')));
     Finder inNav(String label) => find.descendant(
           of: find.byType(AppBottomNav),
           matching: find.text(label),
@@ -81,8 +105,7 @@ void main() {
     // The fourth slot is ปันไกด์ whether or not Puntok is behind it.
     expect(inNav('ปันไกด์'), findsOneWidget);
     expect(inNav('โปรไฟล์'), findsOneWidget);
-    // Both rows are plans, so the wall is empty until the plans tab is up.
-    await _showPlans(tester);
+    // ทั้งหมด is the tab in force, so the wall is already showing.
     expect(find.text(_trips.first.title), findsOneWidget);
     // Once on the card, and once more on the Ai ครีเอเตอร์ rail, which is
     // built from the same creators the rows carry.
@@ -145,7 +168,7 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -600));
     await tester.pumpAndSettle();
 
-    expect(find.text('ปันไกด์ยอดนิยม'), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a two-line trip title still fits its grid tile', (tester) async {
@@ -161,14 +184,13 @@ void main() {
       ]),
     );
     await tester.pumpAndSettle();
-    await _showPlans(tester);
     await tester.drag(find.byType(ListView).first, const Offset(0, -600));
     await tester.pumpAndSettle();
 
     expect(find.text(longTitle), findsWidgets);
   });
 
-  testWidgets('the filter chips pin below the status bar once scrolled past',
+  testWidgets('the tab row pins below the status bar once scrolled past',
       (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 640 * 3);
     tester.view.devicePixelRatio = 3;
@@ -180,15 +202,20 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // At rest there is one bar, sitting below the hero.
-    expect(find.text('จุดหมายยอดนิยม'), findsNWidgets(2));
+    // At rest there is one tab row, sitting below the hero.
+    expect(find.byType(PunGuideTabs), findsOneWidget);
 
     await tester.drag(find.byType(ListView).first, const Offset(0, -600));
     await tester.pumpAndSettle();
 
-    // The pinned copy has appeared and cleared the 59pt status bar.
-    final chips = find.text('All');
-    expect(chips, findsOneWidget);
+    // The pinned copy has appeared and cleared the 59pt status bar. The
+    // in-list copy has been scrolled off and disposed, so there is still
+    // exactly one.
+    expect(find.byType(PunGuideTabs), findsOneWidget);
+    final chips = find.descendant(
+      of: find.byType(PunGuideTabs),
+      matching: find.text('ทั้งหมด'),
+    );
     final pinned = tester.getTopLeft(chips);
     expect(pinned.dy, greaterThanOrEqualTo(59));
 
@@ -198,8 +225,7 @@ void main() {
     expect(tester.getTopLeft(chips), pinned);
   });
 
-  testWidgets('the tabs narrow the wall; a chip stands the rails down',
-      (tester) async {
+  testWidgets('the tabs cut the wall; the rails stay put', (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 852 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -215,8 +241,13 @@ void main() {
     ]));
     await tester.pumpAndSettle();
 
-    // ไกด์บุ๊ก is the tab the design opens on, so a plan is behind แผนทริป
-    // rather than on the wall.
+    // ทั้งหมด is the tab the design opens on: every row is on the wall.
+    expect(find.text('คู่มือเยาวราช'), findsOneWidget);
+    expect(find.text('แผนสามวัน'), findsOneWidget);
+    expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
+
+    // ไกด์บุ๊ก is the write-ups alone.
+    await _tapTab(tester, 'ไกด์บุ๊ก');
     expect(find.text('คู่มือเยาวราช'), findsOneWidget);
     expect(find.text('แผนสามวัน'), findsNothing);
 
@@ -234,39 +265,19 @@ void main() {
     expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
     expect(find.text('แผนสามวัน'), findsNothing);
 
-    // The last category chip leaves the ปันไกด์ section standing alone — the
-    // rails above it are the answers to other questions. It starts past the
-    // end of the scrolling row, so the row is dragged to reach it.
-    // Scrolling to the tabs pinned a second copy of the bar over the feed,
-    // so the one on screen is the last: that is the copy to drive.
-    final chip = find
-        .descendant(
-          of: find.byType(HomeFilterBar),
-          matching: find.text('ปันไกด์ยอดนิยม'),
-        )
-        .last;
-    await tester.drag(
-      find
-          .descendant(
-            of: find.byType(HomeFilterBar),
-            matching: find.byType(ListView),
-          )
-          .last,
-      const Offset(-240, 0),
-      warnIfMissed: false,
-    );
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(chip);
-    await tester.pumpAndSettle();
-    await tester.tap(chip);
-    await tester.pumpAndSettle();
-    expect(find.byType(DestinationCard), findsNothing);
+    // ทั้งหมด puts the whole wall back, and the rails never stood down for
+    // any of it: the tabs cut the wall, not the page.
+    await _tapTab(tester, 'ทั้งหมด');
+    expect(find.text('แผนสามวัน'), findsOneWidget);
+    expect(find.text('คู่มือเยาวราช'), findsOneWidget);
+    expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
+    expect(find.byType(DestinationCard), findsWidgets);
     expect(
       find.descendant(
         of: find.byType(HomeSectionHeader),
         matching: find.text('จุดหมายยอดนิยม'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
   });
 
@@ -434,10 +445,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('ยังไม่มีทริป'), findsOneWidget);
-    // With no trips there is nothing to derive a destination rail from, so
-    // the words survive as a chip and nothing else.
-    expect(find.text('จุดหมายยอดนิยม'), findsOneWidget);
-    expect(find.text('Ai ครีเอเตอร์'), findsOneWidget);
+    // With no trips there is nothing to derive either rail from, so both
+    // sections drop out entirely — heading and all.
+    expect(find.text('จุดหมายยอดนิยม'), findsNothing);
+    expect(find.text('Ai ครีเอเตอร์'), findsNothing);
   });
 }
 
@@ -449,16 +460,20 @@ void _phone(WidgetTester tester) {
 
 /// Brings the ปันไกด์ tab row into view and taps one of its tabs.
 ///
-/// The wall opens on ไกด์บุ๊ก, which is what the design asks for — every test
-/// that wants a plan on screen has to say so.
+/// The wall opens on ทั้งหมด — every test that wants one kind alone on
+/// screen has to say so.
 Future<void> _tapTab(WidgetTester tester, String label) async {
-  final tab = find.descendant(
-    of: find.byType(PunGuideTabs),
-    matching: find.text(label),
-  );
-  await tester.ensureVisible(tab);
+  // Scrolling the row into view can pin a second copy of it over the feed;
+  // the later one in the tree is the copy actually on screen.
+  Finder tab() => find
+      .descendant(
+        of: find.byType(PunGuideTabs),
+        matching: find.text(label),
+      )
+      .last;
+  await tester.ensureVisible(tab());
   await tester.pumpAndSettle();
-  await tester.tap(tab);
+  await tester.tap(tab());
   await tester.pumpAndSettle();
 }
 

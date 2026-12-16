@@ -166,7 +166,9 @@ const profileNameStyle = TextStyle(
   fontSize: 20,
   height: 1.2,
   fontWeight: FontWeight.w800,
-  shadows: [Shadow(color: Color(0x8A000000), blurRadius: 12, offset: Offset(0, 1))],
+  shadows: [
+    Shadow(color: Color(0x8A000000), blurRadius: 12, offset: Offset(0, 1))
+  ],
 );
 
 /// The @handle under it.

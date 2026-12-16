@@ -7,8 +7,6 @@ import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_bottom_nav.dart';
 import '../../../shared/widgets/app_frame.dart';
-import '../../../shared/widgets/create_sheet.dart';
-import '../../create_post/presentation/start_punguide_post.dart';
 import '../../home/presentation/widgets/home_assistant_fab.dart';
 import '../../auth/presentation/providers/auth_providers.dart';
 import '../../safety/presentation/safety_actions.dart';
@@ -19,6 +17,7 @@ import 'providers/paigun_providers.dart';
 import 'widgets/paigun_filter_bar.dart';
 import 'widgets/paigun_grid.dart';
 import 'widgets/paigun_header.dart';
+import '../../create_post/presentation/start_punguide_post.dart';
 
 /// ไปกัน — trips read from where the traveller is standing.
 ///
@@ -121,13 +120,8 @@ class PaigunScreen extends ConsumerWidget {
             child: AppBottomNav(
               active: AppRoute.paigun,
               onTap: (route) => context.goNamed(route.name),
-              onCreate: () => openCreateSheet(
-                context,
-                onOwnPlan: () => context.goNamed(AppRoute.createTrip.name),
-                onPost: () => startPunGuidePost(context, ref),
-                onPuntok: () => context.goNamed(AppRoute.createPuntok.name),
-                onUnavailable: (message) => _showMessage(context, message),
-              ),
+              onCreate: () => context.goNamed(AppRoute.createTrip.name),
+              onPunGuide: () => startPunGuidePost(context, ref),
             ),
           ),
         ],

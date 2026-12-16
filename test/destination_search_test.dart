@@ -61,7 +61,7 @@ Widget _harness(_FakeLookup lookup, List<TripListItem> trips) {
 
 /// Opens the picker by tapping the read-only Destination field.
 Future<void> _openPicker(WidgetTester tester) async {
-  await tester.tap(find.widgetWithText(TextFormField, 'Destination').first);
+  await tester.tap(find.widgetWithText(TextFormField, 'จุดหมายปลายทาง').first);
   await tester.pumpAndSettle();
 }
 

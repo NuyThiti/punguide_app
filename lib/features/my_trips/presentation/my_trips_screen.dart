@@ -8,8 +8,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../shared/models/feed_rows.dart';
 import '../../../shared/widgets/app_bottom_nav.dart';
 import '../../../shared/widgets/app_frame.dart';
-import '../../../shared/widgets/create_sheet.dart';
-import '../../create_post/presentation/start_punguide_post.dart';
 import '../../../shared/widgets/dark_sheet_header.dart';
 import '../../auth/presentation/providers/auth_providers.dart';
 import '../../home/presentation/widgets/pun_guide_grid.dart';
@@ -20,6 +18,7 @@ import '../../puntok/domain/models/puntok_post.dart';
 import '../../puntok/presentation/puntok_viewer_screen.dart';
 import 'delete_trip.dart';
 import 'providers/my_trips_providers.dart';
+import '../../create_post/presentation/start_punguide_post.dart';
 
 /// Save Draft — everything the traveller has started but not published, from
 /// `GET /trips/mine`.
@@ -35,9 +34,6 @@ class MyTripsScreen extends ConsumerWidget {
     final signedIn = ref.watch(isSignedInProvider);
     final tab = ref.watch(draftTabProvider);
     final rows = ref.watch(draftTabRowsProvider);
-
-    void unavailable(String message) => ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
 
     return AppFrame(
       background: AppColors.screen,
@@ -88,13 +84,8 @@ class MyTripsScreen extends ConsumerWidget {
               // through stays lit rather than nothing at all.
               active: AppRoute.profile,
               onTap: (route) => context.goNamed(route.name),
-              onCreate: () => openCreateSheet(
-                context,
-                onOwnPlan: () => context.goNamed(AppRoute.createTrip.name),
-                onPost: () => startPunGuidePost(context, ref),
-                onPuntok: () => context.goNamed(AppRoute.createPuntok.name),
-                onUnavailable: unavailable,
-              ),
+              onCreate: () => context.goNamed(AppRoute.createTrip.name),
+              onPunGuide: () => startPunGuidePost(context, ref),
             ),
           ),
         ],

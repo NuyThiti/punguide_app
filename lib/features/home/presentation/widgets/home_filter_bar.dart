@@ -79,11 +79,15 @@ class HomeSectionHeader extends StatelessWidget {
   const HomeSectionHeader({
     super.key,
     required this.title,
-    required this.onSeeAll,
+    this.onSeeAll,
   });
 
   final String title;
-  final VoidCallback onSeeAll;
+
+  /// Null on a section that has nowhere further to go — the heading then
+  /// stands on its own rather than offering a link that leads back to a
+  /// longer version of what is already on screen.
+  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -98,33 +102,34 @@ class HomeSectionHeader extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: AppColors.foreground,
-                fontSize: 20,
+                fontSize: 16,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          GestureDetector(
-            onTap: onSeeAll,
-            behavior: HitTestBehavior.opaque,
-            child: const Row(
-              children: [
-                Text(
-                  'ดูทั้งหมด',
-                  style: TextStyle(
-                    color: AppColors.seeAll,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+          if (onSeeAll case final seeAll?)
+            GestureDetector(
+              onTap: seeAll,
+              behavior: HitTestBehavior.opaque,
+              child: const Row(
+                children: [
+                  Text(
+                    'ดูทั้งหมด',
+                    style: TextStyle(
+                      color: AppColors.seeAll,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                SizedBox(width: 2),
-                Icon(
-                  Icons.chevron_right,
-                  size: 17,
-                  color: AppColors.seeAll,
-                ),
-              ],
+                  SizedBox(width: 2),
+                  Icon(
+                    Icons.chevron_right,
+                    size: 17,
+                    color: AppColors.seeAll,
+                  ),
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );

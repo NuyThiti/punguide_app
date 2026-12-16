@@ -69,7 +69,8 @@ class FirebaseAppleAuthenticator implements AppleAuthenticator {
 
     final identityToken = appleCredential.identityToken;
     if (identityToken == null || identityToken.isEmpty) {
-      throw const AppleSignInUnavailable('Apple ไม่ได้ส่ง identity token กลับมา');
+      throw const AppleSignInUnavailable(
+          'Apple ไม่ได้ส่ง identity token กลับมา');
     }
 
     final UserCredential credential;

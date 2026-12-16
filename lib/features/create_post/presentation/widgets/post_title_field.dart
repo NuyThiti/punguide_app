@@ -411,7 +411,9 @@ class _PostTitleSheetState extends ConsumerState<_PostTitleSheet> {
     return [
       if (_place != null) _place!,
       ...widget.spotPlaces,
-    ].where((p) => p.name.trim().isNotEmpty && seen.add(p.name.trim())).toList();
+    ]
+        .where((p) => p.name.trim().isNotEmpty && seen.add(p.name.trim()))
+        .toList();
   }
 
   /// Rule-based chips, recomputed on every build so they follow the place
@@ -964,52 +966,49 @@ class _TitleSuggestions extends StatelessWidget {
 
   Widget _aiPill() {
     return Material(
-        color: enabled || loading
-            ? AppColors.postPurpleSoft
-            : AppColors.line,
+      color: enabled || loading ? AppColors.postPurpleSoft : AppColors.line,
+      borderRadius: BorderRadius.circular(99),
+      child: InkWell(
+        onTap: loading || !enabled ? null : onAsk,
         borderRadius: BorderRadius.circular(99),
-        child: InkWell(
-          onTap: loading || !enabled ? null : onAsk,
-          borderRadius: BorderRadius.circular(99),
-          child: Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (loading)
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: AppColors.postPurple),
-                  )
-                else
-                  Opacity(
-                    opacity: enabled ? 1 : 0.4,
-                    child: SvgPicture.asset('assets/icons/ai_badge.svg',
-                        width: 16, height: 16),
-                  ),
-                const SizedBox(width: 6),
-                Text(
-                  loading
-                      ? 'กำลังคิดชื่อ…'
-                      : suggestions.isEmpty
-                          ? 'แนะนำชื่อ'
-                          : 'แนะนำใหม่',
-                  style: TextStyle(
-                    color: enabled || loading
-                        ? AppColors.postPurple
-                        : AppColors.muted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (loading)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: AppColors.postPurple),
+                )
+              else
+                Opacity(
+                  opacity: enabled ? 1 : 0.4,
+                  child: SvgPicture.asset('assets/icons/ai_badge.svg',
+                      width: 16, height: 16),
                 ),
-              ],
-            ),
+              const SizedBox(width: 6),
+              Text(
+                loading
+                    ? 'กำลังคิดชื่อ…'
+                    : suggestions.isEmpty
+                        ? 'แนะนำชื่อ'
+                        : 'แนะนำใหม่',
+                style: TextStyle(
+                  color: enabled || loading
+                      ? AppColors.postPurple
+                      : AppColors.muted,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
         ),
-      );
+      ),
+    );
   }
 }
 

@@ -14,6 +14,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../shared/extensions/currency_extensions.dart';
 import '../../../shared/formatting/compact_count.dart';
 import '../../../shared/layout/screen_class.dart';
+import '../../../shared/widgets/ai_badges.dart';
 import '../../../shared/widgets/glass_circle_button.dart';
 import '../../../shared/widgets/moderation_notice.dart';
 import '../../../shared/widgets/cover_image.dart';
@@ -981,6 +982,13 @@ class _PostHero extends StatelessWidget {
                         ),
                       ),
                     ),
+                    // Directly under the name, where a reader meets it before
+                    // anything the post claims to have done. Not optional:
+                    // wherever `isAiGenerated` is true, this shows.
+                    if (trip.isAiGenerated) ...[
+                      const SizedBox(height: 8),
+                      const AiPostBadge(),
+                    ],
                     // Remix is the visitor's; the owner edits from the ☰
                     // menu instead, so their hero carries no button at all.
                     // The slot holds its height while the viewer is unknown,
@@ -1098,6 +1106,14 @@ class _PostAuthor extends ConsumerWidget {
                     ),
                   ),
                 ),
+                // The account, not the post: a human can share an AI's work
+                // and an AI account can post something it did not generate,
+                // so this mark rides with the name and the badge above rides
+                // with the title.
+                if (trip.customer?.isAiCreator == true) ...[
+                  const SizedBox(width: 5),
+                  const AiCreatorMark(size: 15),
+                ],
               ],
             ),
           ),

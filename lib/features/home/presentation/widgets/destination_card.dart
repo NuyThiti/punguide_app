@@ -59,8 +59,10 @@ class DestinationCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
+                      // Down from the 20 this was drawn at: halved, then
+                      // taken back up 30% because 10 read too small.
                       color: Colors.white,
-                      fontSize: 20,
+                      fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

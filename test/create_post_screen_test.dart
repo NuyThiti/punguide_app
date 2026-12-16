@@ -1275,8 +1275,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('เพิ่มสถานที่ก่อนไหม?'), findsNothing);
     expect(find.text('สร้างโพสเลย'), findsOneWidget);
-    expect(adapter.paths.where((p) => p.contains('/contents/generate')),
-        isEmpty);
+    expect(
+        adapter.paths.where((p) => p.contains('/contents/generate')), isEmpty);
 
     // เพิ่มสถานที่ opens the place picker.
     await tester.tap(find.text('สร้างโพสเลย'));
@@ -2948,9 +2948,7 @@ void main() {
     expect(find.text('หมวดหมู่ (ไม่บังคับ)'), findsOneWidget);
     // Nothing named yet, so nothing to add.
     expect(
-        tester
-            .widget<FilledButton>(find.byKey(addHeadingConfirmKey))
-            .onPressed,
+        tester.widget<FilledButton>(find.byKey(addHeadingConfirmKey)).onPressed,
         isNull);
 
     // A category pill fills the name, and tapping it again takes it off.
@@ -3467,8 +3465,8 @@ void main() {
     await _tapAddMenu(tester, 'เพิ่มเนื้อหา');
     await tester.pumpAndSettle();
 
-    expect(tester.widget<PostBlock>(find.byType(PostBlock)).items,
-        hasLength(1));
+    expect(
+        tester.widget<PostBlock>(find.byType(PostBlock)).items, hasLength(1));
   });
 
   testWidgets('the page lays out on a phone without overflow', (tester) async {

@@ -27,6 +27,7 @@ class TripFeedQuery {
     this.destination,
     this.type,
     this.planModes = const <PlanMode>[],
+    this.isAiGenerated,
     this.styles = const <TravelStyle>[],
     this.customStyles = const <String>[],
     this.constraints = const <TripConstraint>[],
@@ -74,6 +75,14 @@ class TripFeedQuery {
   /// column carries no `planMode` at all, so it matches none of the three.
   /// Asking for one always returns fewer rows than asking for none.
   final List<PlanMode> planModes;
+
+  /// Only posts an AI Influencer wrote, or only posts a person wrote. Null —
+  /// the default — asks for both, which is what every wall in the app does
+  /// today.
+  ///
+  /// The server takes `true` and `false` and nothing else: anything it cannot
+  /// read is a `400`, so this stays a `bool?` rather than a string.
+  final bool? isAiGenerated;
 
   /// Chips that have an enum behind them.
   final List<TravelStyle> styles;
@@ -139,6 +148,7 @@ class TripFeedQuery {
         'destination': _text(destination),
         'type': type?.wire,
         'planMode': _joinWire(planModes.map((mode) => mode.wire)),
+        'isAiGenerated': isAiGenerated,
         'styles': _joinWire(styles.map((style) => style.wire)),
         'customStyles': _joinText(customStyles),
         'constraints': _joinWire(constraints.map((rule) => rule.wire)),
@@ -177,6 +187,7 @@ class TripFeedQuery {
         destination: destination,
         type: type,
         planModes: planModes,
+        isAiGenerated: isAiGenerated,
         styles: styles,
         customStyles: customStyles,
         constraints: constraints,

@@ -129,9 +129,8 @@ class PostPlace {
       other.category == category;
 
   @override
-  int get hashCode => Object.hash(
-      id, name, area, mapId, address, distanceKm, latitude, longitude, placeId,
-      category);
+  int get hashCode => Object.hash(id, name, area, mapId, address, distanceKm,
+      latitude, longitude, placeId, category);
 }
 
 /// The trip a post hangs off, kept as its own type so the composer does not
