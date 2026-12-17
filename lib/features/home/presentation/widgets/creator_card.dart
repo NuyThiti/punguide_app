@@ -23,7 +23,15 @@ class CreatorCard extends StatelessWidget {
   /// Same width as a destination plate, so the two rails line up column for
   /// column as the traveller scrolls past them.
   static const double width = 154;
-  static const double height = 168;
+
+  /// A fifth shorter than the 168 it was drawn at. The width is untouched, so
+  /// the two rails still line up column for column.
+  ///
+  /// Nothing inside it shrank: what gave way is the room round the parts.
+  /// The face, the name and the pill add up to 131 of the 134, which is why
+  /// the padding below is tighter than a card this size would otherwise want
+  /// — see [_StylePill.height] before taking any of it back.
+  static const double height = 134;
 
   static const double _avatar = 62;
 
@@ -60,11 +68,11 @@ class CreatorCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 child: Column(
                   children: [
                     _RingedAvatar(avatarUrl: creator.avatarUrl),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Text(
                       creator.name,
                       maxLines: 1,
@@ -160,6 +168,10 @@ class _RingedAvatar extends StatelessWidget {
 class _StylePill extends StatelessWidget {
   const _StylePill(this.style);
 
+  /// Four shorter than the 32 it was drawn at, which is part of how the card
+  /// lost a fifth of its height without the face losing any of its size.
+  static const double height = 28;
+
   final TravelStyle style;
 
   /// The styles that ship with artwork. `adventure` has a label but no file,
@@ -183,11 +195,11 @@ class _StylePill extends StatelessWidget {
     if (label == null) return const SizedBox.shrink();
 
     return Container(
-      height: 32,
+      height: height,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.75),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(height / 2),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

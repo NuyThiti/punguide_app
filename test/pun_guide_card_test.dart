@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pluno/core/api/pluno_api.dart';
@@ -113,6 +114,26 @@ void main() {
     expect(find.textContaining('Km'), findsNothing);
     // Not featured either, so the badge stays off.
     expect(find.text('Top PunGuide'), findsNothing);
+  });
+
+  testWidgets('a far-away distance is never the thing that gets clipped',
+      (tester) async {
+    // Paris from Bangkok, on the narrowest card the grid ever draws.
+    await tester.pumpWidget(
+      _card(
+        feedTrip(title: 'แผนเที่ยวสายกิน 1 วันในปารีส', destination: 'Paris'),
+        distanceLabel: '9,443 Km',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final chip = tester.renderObject<RenderParagraph>(
+      find.text('9,443 Km'),
+    );
+    // "9,4…" says less than nothing; the place name beside it gives way
+    // instead, and still reads when it does.
+    expect(chip.didExceedMaxLines, isFalse);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a row with no cover, schedule, budget or creator still renders',

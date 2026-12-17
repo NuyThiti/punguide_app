@@ -37,7 +37,9 @@ class NearbyTrip {
     final km = distanceKm;
     if (km == null) return null;
     if (km < 10) return '${km.toStringAsFixed(1)} Km';
-    return '${km.round()} Km';
+    // Grouped past a thousand: Paris comes back as 9443, and "9,443 Km" is
+    // read at a glance where "9443 Km" has to be counted.
+    return '${_grouped(km.round())} Km';
   }
 }
 
@@ -73,6 +75,17 @@ List<NearbyTrip> decorateTrips(
 }
 
 int _popularity(TripListItem trip) => trip.remixCount + trip.likeCount;
+
+String _grouped(int value) {
+  final digits = value.toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    final remaining = digits.length - i;
+    buffer.write(digits[i]);
+    if (remaining > 1 && remaining % 3 == 1) buffer.write(',');
+  }
+  return buffer.toString();
+}
 
 /// Where "near me" is measured from.
 ///

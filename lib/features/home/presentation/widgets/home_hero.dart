@@ -2,13 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
-/// Home's cap (reference shot 2026-12-14): the greeting, the bell, and the
+/// Home's cap (reference shot 2026-12-14): the wordmark, the bell, and the
 /// glass plate holding where the traveller is standing and the box that takes
 /// them to search.
 ///
 /// The backdrop is a bundled dawn-over-the-hills photo, not a fetched one —
 /// it is part of the design rather than content, so the header draws the same
 /// whether or not the media bucket is reachable, and never flashes empty.
+/// What the header comes to, as a fraction of the screen's width, measured off
+/// the mock (408px tall on a 924px-wide board).
+///
+/// Only the header's own run is laid out to it: the status-bar inset is the
+/// device's, so this is the ratio on a phone whose inset matches the mock's.
+const double homeHeaderRatio = 408 / 924;
+
 class HomeHero extends StatelessWidget {
   const HomeHero({
     super.key,
@@ -33,24 +40,35 @@ class HomeHero extends StatelessWidget {
 
   final VoidCallback onNotifications;
 
-  /// The plate's own inset, which is also the header's bottom padding — the
-  /// mock leaves the same margin under the plate as beside it.
+  /// What the plate is inset by on either side.
   static const double _margin = 14;
 
-  /// Every height below is the mock's own measurement taken down to this.
+  /// Every measurement below is taken off the mock, which is 924px wide: a
+  /// length there is `px / 924` of the screen, and the numbers here are that
+  /// fraction at 402pt. The header comes to 0.442 of the width, which
+  /// [homeHeaderRatio] holds and a test checks, because the parts are easy to
+  /// nudge one at a time until the whole no longer matches.
   ///
-  /// Only the header's *own* run shrinks: the status bar's inset is the
-  /// system's and cannot be given back, so the bar on screen loses a little
-  /// less than three tenths on a tall phone. The type sizes are rounded up a
-  /// point or two from the exact multiple — Thai carries marks above and
-  /// below the line, and the headline at 16.8 was reading thin.
-  static const double _scale = 0.7;
+  /// Only the header's own run is set here: the status-bar inset belongs to
+  /// the device, so a phone with a taller one gets a taller header — the mock
+  /// cannot be matched on both at once.
+  ///
+  /// The type sizes are rounded up a point or two from the exact fraction —
+  /// Thai carries marks above and below the line, and the headline measured
+  /// exactly was reading thin.
 
-  /// The greeting row, which the bell sits in.
+  /// Above the wordmark, under the status bar.
+  static const double _titlePad = 4;
+
+  /// The wordmark row, which the bell sits in.
   static const double _titleRow = 27;
 
-  /// Under the greeting, before the plate.
+  /// Under the wordmark, before the plate.
   static const double _titleGap = 11;
+
+  /// Under the plate — the mock leaves far more room here than beside it, so
+  /// this is its own measurement rather than [_margin] again.
+  static const double _plateDrop = 17;
 
   @override
   Widget build(BuildContext context) {
@@ -64,32 +82,24 @@ class HomeHero extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(
               _margin,
-              topInset + 6,
+              topInset + _titlePad,
               _margin,
-              _margin * _scale,
+              _plateDrop,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
                   height: _titleRow,
-                  child: Stack(
-                    alignment: Alignment.center,
+                  child: Row(
                     children: [
-                      const Text(
-                        'อยากไปไหน บอกเรามาเลย',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          height: 1.25,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: _BellButton(onTap: onNotifications),
-                      ),
+                      // The mark and the name, hard against the left margin
+                      // where the centred greeting used to be. A row rather
+                      // than a Stack now: the wordmark is not centred, so
+                      // there is nothing for the bell to be laid over.
+                      const _Wordmark(),
+                      const Spacer(),
+                      _BellButton(onTap: onNotifications),
                     ],
                   ),
                 ),
@@ -185,6 +195,48 @@ class _Sweep extends StatelessWidget {
   }
 }
 
+/// The app's mark and its name, at the head of the cap.
+///
+/// The artwork carries its own near-black field, so it is drawn as a rounded
+/// tile rather than cut out — on the dawn photo behind it that reads as a
+/// badge, which is what the logo is, instead of a hole punched in the sky.
+class _Wordmark extends StatelessWidget {
+  const _Wordmark();
+
+  /// Square, and a point under the row it sits in so the corners are not
+  /// shaved by it.
+  static const double _mark = 26;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(7),
+          child: const Image(
+            image: AssetImage('assets/images/punguide_logo.webp'),
+            width: _mark,
+            height: _mark,
+            fit: BoxFit.cover,
+          ),
+        ),
+        const SizedBox(width: 7),
+        const Text(
+          'PunGuide',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            height: 1.2,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.1,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _BellButton extends StatelessWidget {
   const _BellButton({required this.onTap});
 
@@ -230,17 +282,19 @@ class _SearchPlate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(8),
+      // Not square: the mock sets the location row close under the plate's
+      // top edge and lets the search box all but touch the bottom one.
+      padding: const EdgeInsets.fromLTRB(8, 3, 8, 3),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.white.withValues(alpha: 0.30)),
       ),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           SizedBox(
-            height: 16,
+            height: 22,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onLocation,
@@ -248,14 +302,14 @@ class _SearchPlate extends StatelessWidget {
                 children: [
                   Container(
                     width: 16,
-                    height: 16,
+                    height: 22,
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.92),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
                       Icons.location_on,
-                      size: 10,
+                      size: 14,
                       color: AppColors.brandOrange,
                     ),
                   ),
@@ -267,21 +321,16 @@ class _SearchPlate extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                  const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                    color: Colors.white,
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 12),
           _SearchBox(onTap: onSearch),
         ],
       ),

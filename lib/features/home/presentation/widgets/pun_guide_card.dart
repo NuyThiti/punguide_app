@@ -698,28 +698,26 @@ class _PlaceLine extends StatelessWidget {
     return Row(
       children: [
         if (distanceLabel case final label?) ...[
-          // Flexible, not free-standing: a distance is three characters at
-          // any real width, but the line it shares has a place name and three
-          // tallies on it and nothing here may push them off the card.
-          Flexible(
-            child: Container(
-              height: 16,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                color: palette.pill,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.ink,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                ),
+          // Sized to its own text, never squeezed: a clipped "9,4…" says less
+          // than nothing, while a clipped place name still reads. The place
+          // below is [Expanded], so it is the one that gives way when this
+          // line runs out of room.
+          Container(
+            height: 16,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: palette.pill,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                color: palette.ink,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -728,7 +726,10 @@ class _PlaceLine extends StatelessWidget {
         const Icon(Icons.location_on_outlined,
             size: 11, color: AppColors.cardFacts),
         const SizedBox(width: 2),
-        Expanded(
+        // Loose rather than [Expanded]: on a narrow card this and the tallies
+        // share what the distance leaves, and a half-written place name still
+        // reads where a half-written distance does not.
+        Flexible(
           child: Text(
             destination,
             maxLines: 1,
@@ -741,7 +742,15 @@ class _PlaceLine extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
-        tallies,
+        // Scaled down, never clipped: the tallies are buttons, so losing the
+        // end of the row would take the save and the like with it.
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: tallies,
+          ),
+        ),
       ],
     );
   }

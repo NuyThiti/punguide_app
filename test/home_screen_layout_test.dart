@@ -63,7 +63,9 @@ void main() {
 
     // The hero asks the question now; the two white entry cards it used to
     // carry went with the redesign, so ไปกัน and ปันไกด์ are the nav's alone.
-    expect(find.text('อยากไปไหน บอกเรามาเลย'), findsOneWidget);
+    expect(find.text('PunGuide'), findsOneWidget);
+    // The greeting the wordmark replaced.
+    expect(find.text('อยากไปไหน บอกเรามาเลย'), findsNothing);
     expect(find.text('ไปกัน'), findsOneWidget);
     expect(find.text('ปันไกด์'), findsOneWidget);
     // One each: the category chips that used to double every heading went

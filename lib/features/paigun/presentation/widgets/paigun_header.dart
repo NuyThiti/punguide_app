@@ -23,6 +23,18 @@ class PaigunHeader extends StatelessWidget {
   /// The same photo Home puts behind its hero.
   static const String coverAsset = 'assets/images/home_hero.jpg';
 
+  /// Every measurement below is Home's, so the two headers read as one
+  /// family: same side margin, same rows, same plate, same drop beneath it —
+  /// and so the board comes to [homeHeaderRatio] of the screen the way Home
+  /// does. A test holds both to it.
+  ///
+  /// Only the title differs in kind: a back disc where Home carries a bell.
+  static const double _margin = 14;
+  static const double _titlePad = 4;
+  static const double _titleRow = 27;
+  static const double _titleGap = 11;
+  static const double _plateDrop = 17;
+
   final PaigunOrigin origin;
   final String coverImage;
   final VoidCallback onBack;
@@ -42,7 +54,9 @@ class PaigunHeader extends StatelessWidget {
     final topInset = MediaQuery.of(context).padding.top;
 
     return ClipRRect(
-      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+      // 16, like Home's: the mock's own corner measures 37px on a 924px
+      // board, which is the same thing.
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
       child: Stack(
         children: [
           Positioned.fill(
@@ -72,12 +86,17 @@ class PaigunHeader extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(18, topInset + 10, 18, 22),
+            padding: EdgeInsets.fromLTRB(
+              _margin,
+              topInset + _titlePad,
+              _margin,
+              _plateDrop,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  height: 44,
+                  height: _titleRow,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -85,7 +104,8 @@ class PaigunHeader extends StatelessWidget {
                         'ไปกัน',
                         style: TextStyle(
                           color: Colors.white,
-                          fontSize: 22,
+                          fontSize: 18,
+                          height: 1.25,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -99,7 +119,7 @@ class PaigunHeader extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: _titleGap),
                 _LocationCard(
                   origin: origin,
                   onEdit: onEditLocation,
@@ -126,14 +146,14 @@ class _CircleButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 40,
-        height: 40,
+        width: 27,
+        height: 27,
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.22),
           shape: BoxShape.circle,
           border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
         ),
-        child: Icon(icon, color: Colors.white, size: 24),
+        child: Icon(icon, color: Colors.white, size: 18),
       ),
     );
   }
@@ -160,10 +180,12 @@ class _LocationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      // Not square, and the same as Home's: the location row sits close under
+      // the top edge and the search box all but touches the bottom one.
+      padding: const EdgeInsets.fromLTRB(8, 3, 8, 3),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(26),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
       ),
       child: Column(
@@ -172,47 +194,50 @@ class _LocationCard extends StatelessWidget {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onEdit,
-            child: Row(
-              children: [
-                Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.9),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.location_on,
-                    size: 14,
-                    color: AppColors.brandOrange,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // The whole address on one line now, with the chevron saying
-                // it can be changed — the caption above it said nothing the
-                // pin did not already say.
-                Flexible(
-                  child: Text(
-                    origin.address,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
+            child: SizedBox(
+              height: 16,
+              child: Row(
+                children: [
+                  Container(
+                    width: 16,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.location_on,
+                      size: 10,
+                      color: AppColors.brandOrange,
                     ),
                   ),
-                ),
-                const SizedBox(width: 2),
-                const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 22,
-                  color: Colors.white,
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  // The whole address on one line now, with the chevron saying
+                  // it can be changed — the caption above it said nothing the
+                  // pin did not already say.
+                  Flexible(
+                    child: Text(
+                      origin.address,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 3),
           _SearchField(query: query, onSubmit: onSearch),
         ],
       ),
@@ -259,14 +284,15 @@ class _SearchFieldState extends State<_SearchField> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+      height: 32,
+      padding: const EdgeInsets.fromLTRB(10, 0, 5, 0),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(99),
       ),
       child: Row(
         children: [
-          const Icon(Icons.search, size: 19, color: AppColors.brandOrange),
+          const Icon(Icons.search, size: 15, color: AppColors.brandOrange),
           const SizedBox(width: 8),
           Expanded(
             child: TextField(
@@ -294,8 +320,8 @@ class _SearchFieldState extends State<_SearchField> {
           GestureDetector(
             onTap: _submit,
             child: Container(
-              width: 38,
-              height: 38,
+              width: 22,
+              height: 22,
               decoration: const BoxDecoration(
                 color: AppColors.paigunControl,
                 shape: BoxShape.circle,
@@ -303,7 +329,7 @@ class _SearchFieldState extends State<_SearchField> {
               child: const Icon(
                 Icons.arrow_forward_rounded,
                 color: Colors.white,
-                size: 19,
+                size: 13,
               ),
             ),
           ),
