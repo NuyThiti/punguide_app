@@ -173,6 +173,10 @@ class LinkedTrip {
   final Media? coverImage;
 }
 
+/// A head count fit to divide by: anything missing, zero or negative reads
+/// as one person. A card must never divide a price by nothing.
+int _heads(int? value) => value == null || value < 1 ? 1 : value;
+
 /// A trip as it appears in a list: the feed, "my trips", and saved trips.
 ///
 /// Deliberately light — no days, no gallery. Open the card, then fetch the
@@ -188,6 +192,7 @@ class TripListItem {
     required this.status,
     required this.schedule,
     required this.totalBudget,
+    this.guestCount = 1,
     required this.tags,
     this.budgetCurrency,
     this.placeCount = 0,
@@ -225,6 +230,7 @@ class TripListItem {
       schedule: Schedule.fromJson(Json.asMap(json['schedule'])),
       budgetLimit: Json.number(json, 'budgetLimit'),
       totalBudget: Json.number(json, 'totalBudget') ?? 0,
+      guestCount: _heads(Json.integer(json, 'guestCount')),
       budgetTier: BudgetTier.from(json['budgetTier']),
       tags: Json.stringList(json, 'tags'),
       coverImage: Media.maybeFromJson(json['coverImage']),
@@ -283,8 +289,18 @@ class TripListItem {
   /// always baht.
   final String? budgetCurrency;
 
-  /// What the plan actually adds up to.
+  /// What the plan actually adds up to — the **whole trip**, every head and
+  /// every night, not one person's share. Divide by [guestCount] before
+  /// printing anything labelled "ต่อคน".
   final double totalBudget;
+
+  /// How many people the plan was costed for, never below 1.
+  ///
+  /// The same number `GET /trips/:id` sends as `guestCount` and reads back as
+  /// [TripCustomer.groupSize], so a card and the open trip divide by the same
+  /// figure. Absent — an older API, or an older cached row — means 1, which
+  /// prints the total unchanged rather than a wrong share.
+  final int guestCount;
   final BudgetTier? budgetTier;
 
   /// Stops filed under a day on a plan, or located sections on a post. A trip
@@ -359,6 +375,7 @@ class TripListItem {
         schedule: schedule,
         budgetLimit: budgetLimit,
         totalBudget: totalBudget,
+        guestCount: guestCount,
         budgetTier: budgetTier,
         tags: tags,
         budgetCurrency: budgetCurrency,

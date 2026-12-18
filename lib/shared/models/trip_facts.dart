@@ -22,11 +22,15 @@ List<String> tripFactsParts(TripListItem trip) {
   }
 
   final days = trip.schedule.durationDays;
+  // `totalBudget` is the whole trip, so the share is what "/คน" promises.
+  // The same division the open trip does, off the same head count, so the
+  // card and the page it opens cannot disagree.
+  final perHead = trip.totalBudget / trip.guestCount;
   return <String>[
     if (days != null) tripDurationLabel(days),
     // A costed plan prints its price; one that adds up to nothing is free,
     // not unpriced — the design spells that out rather than leaving a gap.
-    if (trip.totalBudget > 0) '${trip.totalBudget.asBaht} /คน' else 'ฟรี / คน',
+    if (perHead > 0) '${perHead.asBaht} /คน' else 'ฟรี / คน',
   ];
 }
 

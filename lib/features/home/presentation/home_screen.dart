@@ -40,11 +40,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   PunGuideTab _tab = PunGuideTab.all;
 
   /// Gap between the hero and the tab row inside the list.
-  static const _filterGap = 12.0;
+  static const _filterGap = 5.0;
 
   /// The run above a section heading, and the one under it. A heading belongs
   /// to what follows it, so the air above is the larger of the two.
-  static const _sectionGap = 20.0;
+  static const _sectionGap = 10.0;
   static const _headingGap = 8.0;
 
   final _scroll = ScrollController();

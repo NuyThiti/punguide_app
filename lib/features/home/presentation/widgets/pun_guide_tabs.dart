@@ -10,7 +10,7 @@ enum PunGuideTab {
   all('ทั้งหมด', null),
 
   /// Itineraries — a trip of `type: plan_trip`.
-  planTrip('แผนทริป', 'assets/icons/trip_plan.svg'),
+  planTrip('ทริป', 'assets/icons/trip_plan.svg'),
 
   /// Plans an AI had a hand in, either way round: the traveller built it
   /// with the wizard (`planMode: "ai"`) **or** an AI Influencer wrote it
@@ -25,7 +25,7 @@ enum PunGuideTab {
   /// No glyph: the design writes the "Ai" into the label itself rather than
   /// standing a sparkle in front of it, and the full row has no room for
   /// both on a narrow phone.
-  aiPlanTrip('Ai แผนทริป', null),
+  aiPlanTrip('Ai ทริป', null),
 
   /// Write-ups — a trip of `type: content`. Last in the row.
   guideBook('ไกด์บุ๊ก', 'assets/icons/trip_guide.svg');

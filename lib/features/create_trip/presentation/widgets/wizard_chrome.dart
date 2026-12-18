@@ -212,18 +212,18 @@ class _Tick extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 30,
-      height: 30,
+      width: 18,
+      height: 18,
       decoration: BoxDecoration(
         color: selected ? wizardCoral : Colors.white.withValues(alpha: 0.30),
         shape: BoxShape.circle,
         border: Border.all(
           color: selected ? wizardCoral : Colors.white.withValues(alpha: 0.85),
-          width: 1.5,
+          width: 1.2,
         ),
       ),
       child: selected
-          ? const Icon(Icons.check_rounded, size: 19, color: Colors.white)
+          ? const Icon(Icons.check_rounded, size: 12, color: Colors.white)
           : null,
     );
   }

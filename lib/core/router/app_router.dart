@@ -222,8 +222,18 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/create',
       name: AppRoute.createTrip.name,
-      pageBuilder: (context, state) =>
-          _instantPage(state, const CreateTripScreen()),
+      pageBuilder: (context, state) {
+        final args = state.extra;
+        return _instantPage(
+          state,
+          args is CreateTripRouteArgs
+              ? CreateTripScreen(
+                  initialDestination: args.destination,
+                  initialDestinationPlace: args.destinationPlace,
+                )
+              : const CreateTripScreen(),
+        );
+      },
     ),
     GoRoute(
       path: '/posts/create',

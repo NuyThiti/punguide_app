@@ -21,6 +21,10 @@ TripListItem feedTrip({
   double? longitude,
   int? durationDays = 3,
   double totalBudget = 3000,
+
+  /// How many people the plan was costed for. The live feed sends this on
+  /// every card; leave it out to get the shape an older API returns.
+  int? guestCount,
   String? coverUrl = 'https://example.test/cover.jpg',
   String? coverMediaType,
   String? creatorName = 'makitravels',
@@ -53,6 +57,7 @@ TripListItem feedTrip({
         longitude: longitude,
         durationDays: durationDays,
         totalBudget: totalBudget,
+        guestCount: guestCount,
         coverUrl: coverUrl,
         coverMediaType: coverMediaType,
         creatorName: creatorName,
@@ -78,6 +83,10 @@ Map<String, dynamic> feedTripJson({
   double? longitude,
   int? durationDays = 3,
   double totalBudget = 3000,
+
+  /// Heads the trip was costed for. Absent is a row from before the field
+  /// existed, which the client must read as one person.
+  int? guestCount,
   String? coverUrl = 'https://example.test/cover.jpg',
   String? creatorName = 'makitravels',
   bool isSaved = false,
@@ -124,6 +133,7 @@ Map<String, dynamic> feedTripJson({
       if (durationDays != null) 'durationDays': durationDays,
     },
     'totalBudget': totalBudget,
+    if (guestCount != null) 'guestCount': guestCount,
     'tags': <String>['culture'],
     if (coverUrl != null)
       'coverImage': <String, dynamic>{

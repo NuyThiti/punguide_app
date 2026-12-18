@@ -21,6 +21,8 @@ import '../../../shared/widgets/cover_image.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/full_image_viewer.dart';
 import '../../create_trip/domain/plan_labels.dart';
+import '../../create_trip/presentation/create_trip_screen.dart'
+    show CreateTripRouteArgs;
 import '../../auth/presentation/providers/auth_providers.dart';
 import '../../follow/presentation/follow_actions.dart';
 import '../../follow/presentation/providers/follow_providers.dart';
@@ -745,7 +747,15 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           case AddedToTrip(:final tripTitle):
             _snack('เพิ่ม ${stop.title} ลง $tripTitle แล้ว');
           case AddToNewTrip():
-            context.pushNamed(AppRoute.createTrip.name);
+            // Start the new plan where this one goes.
+            final trip = ref.read(apiTripProvider(widget.tripId)).valueOrNull;
+            context.pushNamed(
+              AppRoute.createTrip.name,
+              extra: CreateTripRouteArgs(
+                destination: trip?.destination,
+                destinationPlace: trip?.destinationPlace,
+              ),
+            );
           case null:
             break;
         }

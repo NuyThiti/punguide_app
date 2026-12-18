@@ -170,7 +170,7 @@ class _StylePill extends StatelessWidget {
 
   /// Four shorter than the 32 it was drawn at, which is part of how the card
   /// lost a fifth of its height without the face losing any of its size.
-  static const double height = 28;
+  static const double height = 23;
 
   final TravelStyle style;
 

@@ -24,10 +24,28 @@ import 'widgets/plan_review_sheet.dart';
 import 'widgets/wizard_chrome.dart';
 import '../../trips/presentation/providers/trip_providers.dart';
 
+/// What `/create` can start from: another trip's destination, when the
+/// traveller came from "เพิ่มลงทริปใหม่" on someone's plan.
+class CreateTripRouteArgs {
+  const CreateTripRouteArgs({this.destination, this.destinationPlace});
+
+  final String? destination;
+  final DestinationPlace? destinationPlace;
+}
+
 class CreateTripScreen extends ConsumerStatefulWidget {
-  const CreateTripScreen({super.key, this.trip});
+  const CreateTripScreen({
+    super.key,
+    this.trip,
+    this.initialDestination,
+    this.initialDestinationPlace,
+  });
 
   final Trip? trip;
+
+  /// Prefills จุดหมายปลายทาง for a new trip; ignored when editing [trip].
+  final String? initialDestination;
+  final DestinationPlace? initialDestinationPlace;
 
   @override
   ConsumerState<CreateTripScreen> createState() => _CreateTripScreenState();
@@ -204,8 +222,12 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
     _scrollController.addListener(_onScroll);
     final trip = widget.trip;
     _titleController = TextEditingController(text: trip?.title ?? '');
+    final seeded = trip == null ? widget.initialDestination?.trim() ?? '' : '';
     _destinationController =
-        TextEditingController(text: trip?.destination ?? '');
+        TextEditingController(text: trip?.destination ?? seeded);
+    if (trip == null && seeded.isNotEmpty) {
+      _destinationPlace = widget.initialDestinationPlace;
+    }
     // Empty, not '0': this is the "ระบุเอง" box, and a seeded zero hid its ฿
     // hint. An existing trip's stored total is a whole-trip figure, which does
     // not belong in a per-person-per-day field either.
@@ -215,6 +237,11 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
     _coverImageController = TextEditingController(
       text: trip?.coverImage ?? AppConstants.defaultCoverImage,
     );
+    if (trip == null && seeded.isNotEmpty) {
+      _titleController.text = '$seeded Trip';
+      _descriptionController.text =
+          'A personalized Pluno plan for $seeded with saved places, budget notes, and flexible daily ideas.';
+    }
     _destinationController.addListener(_syncGeneratedFields);
     _budgetController.addListener(_refresh);
   }
@@ -953,8 +980,15 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
               _customConstraints.isEmpty ? null : _customConstraints,
         );
         createdTripId = created.id;
+        await _makePublic(api, created.id);
         // The new draft belongs in the feed the rest of the app reads.
         ref.invalidate(homeFeedProvider);
+        // A manual draft has no planner to fit the picks in, so they are
+        // written onto its days here — otherwise the editor opens empty on a
+        // trip the traveller has just chosen places for.
+        if (!await _addPicks(api, created)) {
+          _showError('เพิ่มสถานที่ที่เลือกได้ไม่ครบ เพิ่มต่อได้ในหน้าจัดแผน');
+        }
       }
     } on ApiException catch (failure) {
       _showError(failure.isUnauthorized
@@ -981,6 +1015,60 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
       AppRoute.editTrip.name,
       params: {'tripId': createdTripId},
     );
+  }
+
+  /// A new plan starts public. Neither `POST /trips` nor `POST /trips/create`
+  /// takes a visibility — the server always creates private — so it is set
+  /// straight after. Best-effort: a failure leaves the plan private, which the
+  /// editor's audience chip shows and can change, so it is not worth failing
+  /// the whole create over. Going public also submits the plan for content
+  /// moderation, as switching the chip does.
+  Future<void> _makePublic(PlunoApi api, String tripId) async {
+    try {
+      await api.trips.update(tripId, visibility: TripVisibility.public);
+    } catch (error) {
+      debugPrint('Making the new plan public failed: $error');
+    }
+  }
+
+  /// The most stops [_addPicks] puts on one day before moving to the next, so
+  /// a few picks stay together on วันที่ 1 instead of one per day.
+  static const _picksPerDay = 4;
+
+  /// Writes [_picks] onto [trip]'s days, in the order they were tapped:
+  /// [_picksPerDay] to a day, or spread evenly when there are more picks
+  /// than that many days hold. Returns false when any of them failed; the
+  /// trip itself already exists by then, so a failure is reported, not
+  /// fatal.
+  Future<bool> _addPicks(PlunoApi api, ApiTrip trip) async {
+    if (_picks.isEmpty) return true;
+    try {
+      var days = trip.days;
+      // POST /trips may answer without the days it made.
+      if (days.isEmpty) days = (await api.trips.byId(trip.id)).days;
+      if (days.isEmpty) {
+        days = [await api.itinerary.addDay(trip.id, dayNumber: 1)];
+      }
+      days = [...days]..sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
+
+      final perDay = (_picks.length / days.length).ceil() > _picksPerDay
+          ? (_picks.length / days.length).ceil()
+          : _picksPerDay;
+      for (var i = 0; i < _picks.length; i++) {
+        final day = days[(i ~/ perDay).clamp(0, days.length - 1)];
+        await api.itinerary.addItem(
+          day.id,
+          placeId: _picks[i].id,
+          // Measured once at the end, not leg by leg.
+          calculateTravelSegments: false,
+        );
+      }
+      await api.itinerary.retryTravelSegments(trip.id);
+      return true;
+    } catch (error) {
+      debugPrint('Adding picked places failed: $error');
+      return false;
+    }
   }
 
   /// "AI จัดแผนให้": ask the planner, show what came back, and only write it
@@ -1129,6 +1217,7 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
         // A fresh key per save, so a double tap or a retry lands one trip.
         idempotencyKey: uuidV4(),
       );
+      await _makePublic(api, trip.id);
       ref.invalidate(homeFeedProvider);
       if (!mounted) return;
       context.goNamed(

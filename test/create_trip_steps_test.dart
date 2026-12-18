@@ -42,7 +42,7 @@ List<PlaceSuggestion> suggestions = const [];
 
 late FakeAdapter adapter;
 
-Widget _harness() {
+Widget _harness({String? initialDestination}) {
   return ProviderScope(
     overrides: [
       ...homeOverrides(const []),
@@ -56,7 +56,8 @@ Widget _harness() {
           GoRoute(
             path: '/',
             name: AppRoute.createTrip.name,
-            builder: (_, __) => const CreateTripScreen(),
+            builder: (_, __) =>
+                CreateTripScreen(initialDestination: initialDestination),
           ),
           GoRoute(
             path: '/home',
@@ -208,6 +209,15 @@ void main() {
     expect(find.text('ข้ามไปก่อน'), findsNothing);
     expect(find.text('ถัดไป'), findsNothing);
     expect(find.text('1 จาก 2'), findsNothing);
+  });
+
+  testWidgets('a destination handed in is already in the brief',
+      (tester) async {
+    // "เพิ่มลงทริปใหม่" on someone's plan starts where that plan goes.
+    await tester.pumpWidget(_harness(initialDestination: 'เชียงใหม่'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('เชียงใหม่'), findsOneWidget);
   });
 
   testWidgets('the brief button carries the lit half', (tester) async {
@@ -975,9 +985,14 @@ void main() {
       adapter.replies['POST /trips/create'] = [
         FakeReply(201, createdTripJson()),
       ];
+      adapter.replies['PATCH /trips/trip-new'] = [
+        FakeReply(200, createdTripJson()),
+      ];
       await runWizard(tester);
       await tester.tap(find.text('บันทึกแผน'));
       await tester.pumpAndSettle();
+      // The server creates private; a new plan starts public.
+      expect(adapter.bodyOf('PATCH /trips/trip-new'), {'visibility': 'public'});
 
       final saved = adapter.bodyOf('POST /trips/create');
       expect(saved, isNotNull);
@@ -1060,6 +1075,79 @@ void main() {
       final keys = generateKeys();
       expect(keys, hasLength(2));
       expect(keys.last, isNot(keys.first));
+    });
+
+    testWidgets('a manual draft gets the chosen places on วันที่ 1',
+        (tester) async {
+      _stubSuggestions();
+      adapter.replies['GET /places/suggest'] = [
+        FakeReply(200, <dynamic>[
+          for (final (id, name) in [
+            ('place-dragon', 'สะพานมังกร'),
+            ('place-han', 'ตลาดฮาน'),
+          ])
+            <String, dynamic>{
+              'id': id,
+              'name': name,
+              'category': 'attraction',
+              'lat': 16.06,
+              'lng': 108.23,
+            },
+        ]),
+      ];
+      adapter.replies['POST /trips'] = [
+        FakeReply(201, <String, dynamic>{
+          ...createdTripJson(),
+          'days': <Map<String, dynamic>>[
+            for (final n in [2, 1])
+              {
+                'id': 'day-$n',
+                'dayNumber': n,
+                'activities': <dynamic>[],
+                'travelSegments': <dynamic>[],
+              },
+          ],
+        }),
+      ];
+      adapter.replies['POST /days/day-1/items'] = [
+        FakeReply(201, <String, dynamic>{
+          'id': 'item-1',
+          'title': 'สะพานมังกร',
+          'category': 'sightseeing',
+          'order': 0,
+          'cost': 0,
+        }),
+      ];
+      adapter.replies['POST /trips/trip-new/travel-segments/retry'] = [
+        FakeReply(201, <dynamic>[]),
+      ];
+      adapter.replies['PATCH /trips/trip-new'] = [
+        FakeReply(200, createdTripJson()),
+      ];
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await _pickSuggestedDestination(tester);
+      await _advanceTo(tester, 5);
+      await tester.pumpAndSettle();
+
+      // Tapped out of list order: the day keeps the tap order.
+      await tester.tap(find.text('ตลาดฮาน'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('สะพานมังกร'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('เพิ่มและสร้างแผน'));
+      await tester.pumpAndSettle();
+
+      final adds = adapter.requests
+          .where((r) => r.path == '/days/day-1/items')
+          .map((r) => (r.data as Map)['placeId'])
+          .toList();
+      expect(adds, ['place-han', 'place-dragon']);
+      expect(adapter.paths, isNot(contains('POST /days/day-2/items')));
+      expect(adapter.paths,
+          contains('POST /trips/trip-new/travel-segments/retry'));
+      expect(adapter.bodyOf('PATCH /trips/trip-new'), {'visibility': 'public'});
+      expect(find.text('edit trip-new'), findsOneWidget);
     });
 
     testWidgets('places chosen in the sheet ride along as selectedPlaceIds',

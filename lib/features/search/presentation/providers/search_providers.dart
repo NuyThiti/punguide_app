@@ -105,8 +105,11 @@ final trendingTripsProvider = Provider<List<TripListItem>>((ref) {
   return List<TripListItem>.unmodifiable(ordered.take(6));
 });
 
+/// Ranked on the **per-head** price, which is the figure the card prints —
+/// sorting on the trip total would put a cheap trip for four below a dearer
+/// one for one, and the list would read as unsorted.
 double _budgetRank(TripListItem trip) =>
-    trip.totalBudget > 0 ? trip.totalBudget : double.infinity;
+    trip.totalBudget > 0 ? trip.totalBudget / trip.guestCount : double.infinity;
 
 /// Higher is a better match. Zero means the row is filtered out.
 ///
