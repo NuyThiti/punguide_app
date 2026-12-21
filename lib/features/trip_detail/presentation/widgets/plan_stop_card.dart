@@ -92,7 +92,7 @@ class _PlanStopCardState extends ConsumerState<PlanStopCard> {
                               : Text(
                                   clockLabel(stop.time!),
                                   style: const TextStyle(
-                                    color: AppColors.brandOrange,
+                                    color: AppColors.postPurple,
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,
                                   ),

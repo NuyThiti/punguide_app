@@ -78,13 +78,36 @@ Widget _harness({String? initialDestination}) {
 
 /// The Destination field is read-only, so it is filled the only way the UI
 /// allows: through the picker, accepting what was typed.
-Future<void> _setDestination(WidgetTester tester) async {
+Future<void> _setDestination(
+  WidgetTester tester, {
+  String text = 'ดานัง, เวียดนาม',
+}) async {
   await tester.tap(find.widgetWithText(TextFormField, 'จุดหมายปลายทาง').first);
   await tester.pumpAndSettle();
-  await tester.enterText(find.byType(TextField), 'ดานัง, เวียดนาม');
+  await tester.enterText(find.byType(TextField), text);
   await tester.pumpAndSettle();
   await tester.tap(find.byIcon(Icons.chevron_right));
   await tester.pumpAndSettle();
+}
+
+/// Answers `GET /trips/plan/style-availability` with [unavailable] greyed out.
+void _stubStyleAvailability(
+  List<String> unavailable, {
+  String source = 'ai',
+}) {
+  adapter.replies['GET /trips/plan/style-availability'] = [
+    FakeReply(200, <String, dynamic>{
+      'destination': 'ดานัง, เวียดนาม',
+      'source': source,
+      'styles': [
+        for (final style in TravelStyle.values)
+          <String, dynamic>{
+            'style': style.wire,
+            'available': !unavailable.contains(style.wire),
+          },
+      ],
+    }),
+  ];
 }
 
 /// Answers the type-ahead with a pick that carries a place id, and gives
@@ -687,6 +710,96 @@ void main() {
       await tester.tap(find.text('ล้างที่เลือก'));
       await tester.pumpAndSettle();
       expect(find.text('1 สถานที่'), findsNothing);
+    });
+  });
+
+  group('สไตล์การเที่ยว availability', () {
+    testWidgets('a style the destination lacks is left off the grid',
+        (tester) async {
+      _stubStyleAvailability(['beach', 'nightlife']);
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await _setDestination(tester);
+      await _advanceTo(tester, 1);
+      await tester.pumpAndSettle();
+
+      // Asked for as soon as the destination was chosen, by name.
+      expect(
+        adapter.requests
+            .firstWhere((r) => r.path == '/trips/plan/style-availability')
+            .queryParameters['destination'],
+        'ดานัง, เวียดนาม',
+      );
+      // Off the grid altogether.
+      expect(find.text('ทะเล'), findsNothing);
+      expect(find.text('ไนท์ไลฟ์'), findsNothing);
+
+      // One the destination does have is still there.
+      await tester.tap(find.text('ภูเขา'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 สไตล์'), findsOneWidget);
+    });
+
+    testWidgets('a fallback answer leaves every style on offer',
+        (tester) async {
+      _stubStyleAvailability(const [], source: 'fallback');
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await _setDestination(tester);
+      await _advanceTo(tester, 1);
+      await tester.pumpAndSettle();
+
+      expect(find.text('ทะเล'), findsOneWidget);
+      await tester.tap(find.text('ทะเล'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 สไตล์'), findsOneWidget);
+    });
+
+    testWidgets('a failed ask reads as fallback, not as nothing on offer',
+        (tester) async {
+      adapter.replies['GET /trips/plan/style-availability'] = [
+        FakeReply(429, <String, dynamic>{'message': 'slow down'}),
+      ];
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await _setDestination(tester);
+      await _advanceTo(tester, 1);
+      await tester.pumpAndSettle();
+
+      expect(find.text('ทะเล'), findsOneWidget);
+      await tester.tap(find.text('ทะเล'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 สไตล์'), findsOneWidget);
+    });
+
+    testWidgets('a style already picked is dropped when it turns out missing',
+        (tester) async {
+      // Nothing stubbed yet, so the first grid offers everything.
+      adapter.replies['GET /trips/plan/style-availability'] = [
+        FakeReply(500, <String, dynamic>{'message': 'boom'}),
+      ];
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await _setDestination(tester);
+      await _advanceTo(tester, 1);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ทะเล'));
+      await tester.tap(find.text('ภูเขา'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 สไตล์'), findsOneWidget);
+
+      // Back to the brief to choose somewhere without a coast.
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pumpAndSettle();
+      expect(find.text('2 สไตล์'), findsNothing);
+      _stubStyleAvailability(['beach']);
+      await _setDestination(tester, text: 'น่าน');
+      await tester.pumpAndSettle();
+      await _advanceTo(tester, 1);
+      await tester.pumpAndSettle();
+
+      // ทะเล went with the old destination; ภูเขา stayed.
+      expect(find.text('1 สไตล์'), findsOneWidget);
     });
   });
 

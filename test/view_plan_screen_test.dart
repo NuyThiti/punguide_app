@@ -10,12 +10,10 @@ import 'package:go_router/go_router.dart';
 import 'package:pluno/core/api/api_providers.dart';
 import 'package:pluno/core/api/pluno_api.dart';
 import 'package:pluno/core/router/app_router.dart';
-import 'package:pluno/core/theme/app_colors.dart';
 import 'package:pluno/features/auth/presentation/providers/auth_providers.dart';
 import 'package:pluno/features/trip_detail/presentation/share_trip.dart';
 import 'package:pluno/features/trip_detail/presentation/trip_detail_screen.dart';
 import 'package:pluno/features/trips/presentation/widgets/trip_map_card.dart';
-import 'package:pluno/features/trip_detail/presentation/widgets/plan_stop_card.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'support/fake_api.dart';
@@ -529,7 +527,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('ทริปของฉัน · สรุปงบ, the stops first and no ตารางแผน',
+    testWidgets('ทริปของฉัน · สรุปงบ, the stops first, the map shut',
         (tester) async {
       tester.view.physicalSize = const Size(393 * 3, 1100 * 3);
       tester.view.devicePixelRatio = 3;
@@ -539,11 +537,11 @@ void main() {
 
       expect(find.text('ทริปของฉัน'), findsOneWidget);
       expect(find.text('สรุปงบ'), findsOneWidget);
-      // Dropped: it was the same stops as ทริปของฉัน.
-      expect(find.text('ตารางแผน'), findsNothing);
+      expect(find.text('ตารางแผน'), findsOneWidget);
       expect(find.text('Le Banneton Café'), findsOneWidget);
-      // The map stays shut until asked for.
       expect(find.byType(TripMapCard), findsNothing);
+      // The overview's map toggle is gone; the floating button does it.
+      expect(find.byKey(const Key('map-toggle')), findsNothing);
       // The budget is not read until its tab opens.
       expect(adapter.paths, isNot(contains('GET /trips/trip-1/budget')));
     });
@@ -567,12 +565,10 @@ void main() {
       expect(find.text('ค่าใช้จ่ายต่อคน'), findsOneWidget);
       expect(find.text('฿5,067'), findsWidgets);
       expect(find.text('฿8,000'), findsOneWidget);
-      // Read-only: editing the budget belongs to the plan editor.
       expect(find.text('แก้ไขงบ'), findsNothing);
       expect(find.text('เพิ่มค่าใช้จ่าย'), findsNothing);
-      expect(find.text('แชร์'), findsOneWidget);
       // The itinerary is not drawn under it.
-      expect(find.byType(PlanStopCard), findsNothing);
+      expect(find.text('ตารางแผน'), findsNothing);
     });
 
     testWidgets(
@@ -583,15 +579,12 @@ void main() {
       addTearDown(tester.view.reset);
 
       await _pumpTrip(tester, viewer: _visitor);
-      final fab = find.byType(FloatingActionButton);
-      expect(fab, findsOneWidget);
       expect(find.byTooltip('ดูบนแผนที่'), findsOneWidget);
 
-      await tester.tap(fab);
+      await tester.tap(find.byType(FloatingActionButton));
       await tester.pumpAndSettle();
 
       expect(find.byType(TripMapCard), findsOneWidget);
-      expect(find.byIcon(Icons.close), findsOneWidget);
       expect(
         tester.getTopLeft(find.byType(TripMapCard)).dy,
         lessThan(tester.getTopLeft(find.text('Le Banneton Café')).dy),
@@ -602,7 +595,7 @@ void main() {
       expect(find.byType(TripMapCard), findsNothing);
     });
 
-    testWidgets('the map button is ทริปของฉัน\'s alone', (tester) async {
+    testWidgets("the map button is ทริปของฉัน's alone", (tester) async {
       tester.view.physicalSize = const Size(393 * 3, 1100 * 3);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -618,10 +611,27 @@ void main() {
 
       expect(find.byType(FloatingActionButton), findsNothing);
     });
+
+    testWidgets('สรุปงบ is a tab, not a ⋮ menu row', (tester) async {
+      tester.view.physicalSize = const Size(393 * 3, 1100 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      await _pumpTrip(tester, viewer: _visitor);
+      await tester.tap(find.byTooltip('เมนู'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('สรุปงบ'),
+        ),
+        findsNothing,
+      );
+    });
   });
 
-  testWidgets('the stops sit under the tabs on white, not cream',
-      (tester) async {
+  testWidgets('ตารางแผน sits on the full-width cream band', (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 1100 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -629,9 +639,10 @@ void main() {
     await _pumpTrip(tester);
 
     final band = find.ancestor(
-      of: find.text('ทริปของฉัน'),
+      of: find.text('ตารางแผน'),
       matching: find.byWidgetPredicate(
-        (widget) => widget is ColoredBox && widget.color == AppColors.screen,
+        (widget) =>
+            widget is ColoredBox && widget.color == const Color(0xFFF6F4EF),
       ),
     );
     expect(band, findsOneWidget);
@@ -879,7 +890,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the header has a ☰ menu instead of a share button',
+  testWidgets('the header has a ⋮ menu instead of a share button',
       (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 900 * 3);
     tester.view.devicePixelRatio = 3;
@@ -888,7 +899,13 @@ void main() {
     await _pumpTrip(tester, viewer: _visitor);
 
     expect(find.byTooltip('แชร์'), findsNothing);
-    expect(find.byIcon(Icons.menu), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byTooltip('เมนู'),
+        matching: find.byIcon(Icons.more_vert),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets("somebody else's trip menu offers only แชร์", (tester) async {
@@ -1120,7 +1137,8 @@ void main() {
     await tester.tap(find.text('เพิ่มลงทริป'));
     await tester.pumpAndSettle();
 
-    expect(find.text('เพิ่มลงทริปใหม่'), findsOneWidget);
+    // Only your existing trips: starting a new one is not offered here.
+    expect(find.text('เพิ่มลงทริปใหม่'), findsNothing);
     expect(find.text('เดินเล่นพระนคร'), findsOneWidget);
 
     // ตกลง waits for a pick.
@@ -1164,27 +1182,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('เพิ่มลงทริปไม่สำเร็จ ลองอีกครั้ง'), findsOneWidget);
-    expect(find.text('เพิ่มลงทริปใหม่'), findsOneWidget);
-  });
-
-  testWidgets('เพิ่มลงทริปใหม่ opens the plan wizard', (tester) async {
-    tester.view.physicalSize = const Size(393 * 3, 900 * 3);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-
-    await _pumpTrip(
-      tester,
-      extra: {
-        'GET /trips/mine': [FakeReply(200, _myPlans)],
-      },
-    );
-    await _openMenu(tester);
-    await tester.tap(find.text('เพิ่มลงทริป'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('เพิ่มลงทริปใหม่'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('create page'), findsOneWidget);
+    // Still open, on the same list.
+    expect(find.text('เดินเล่นพระนคร'), findsOneWidget);
   });
 
   testWidgets('Remix Trip sits in the hero and opens the Remix sheet',

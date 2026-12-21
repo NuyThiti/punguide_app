@@ -19,11 +19,6 @@ class AddedToTrip extends AddToTripResult {
   final String tripTitle;
 }
 
-/// "เพิ่มลงทริปใหม่" — the caller opens the plan wizard.
-class AddToNewTrip extends AddToTripResult {
-  const AddToNewTrip();
-}
-
 /// Copies [stops] onto the end of [tripId]'s **last** day, in order.
 ///
 /// The API has no unscheduled shelf to drop them on, and the end of the trip
@@ -109,12 +104,6 @@ class _AddToTripSheetState extends ConsumerState<_AddToTripSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _NewTripButton(
-            onTap: _saving
-                ? null
-                : () => Navigator.of(context).pop(const AddToNewTrip()),
-          ),
-          const SizedBox(height: 14),
           Flexible(
             child: trips.when(
               loading: () => const Padding(
@@ -130,7 +119,7 @@ class _AddToTripSheetState extends ConsumerState<_AddToTripSheet> {
               error: (_, __) => const _SheetNote('อ่านทริปของคุณไม่สำเร็จ'),
               data: (rows) {
                 if (rows.isEmpty) {
-                  return const _SheetNote('ยังไม่มีทริป เพิ่มลงทริปใหม่ได้เลย');
+                  return const _SheetNote('ยังไม่มีทริปของคุณให้เพิ่ม');
                 }
                 return ListView.separated(
                   shrinkWrap: true,
@@ -250,46 +239,6 @@ class _AddToTripSheetState extends ConsumerState<_AddToTripSheet> {
         _error = 'เพิ่มลงทริปไม่สำเร็จ ลองอีกครั้ง';
       });
     }
-  }
-}
-
-/// "+ เพิ่มลงทริปใหม่" — the lavender bar above the list.
-class _NewTripButton extends StatelessWidget {
-  const _NewTripButton({required this.onTap});
-
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.postPurpleSoft,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: const SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Icon(Icons.add, size: 22, color: AppColors.postPurple),
-                SizedBox(width: 10),
-                Text(
-                  'เพิ่มลงทริปใหม่',
-                  style: TextStyle(
-                    color: AppColors.postPurple,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

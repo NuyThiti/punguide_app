@@ -421,3 +421,48 @@ class PlanGenerationResult {
   final ResolvedBrief resolvedBrief;
   final GenerationReport generation;
 }
+
+/// Which of the ten [TravelStyle]s are worth offering for one destination,
+/// from `GET /trips/plan/style-availability`.
+///
+/// The endpoint never fails over the model: when the AI is unreachable or the
+/// place is unknown it answers [fromAi] false with everything available, so a
+/// caller that cannot tell the two apart still behaves correctly.
+@immutable
+class StyleAvailability {
+  const StyleAvailability({
+    required this.destination,
+    required this.unavailable,
+    required this.fromAi,
+  });
+
+  factory StyleAvailability.fromJson(Map<String, dynamic> json) {
+    final unavailable = <TravelStyle>{};
+    for (final entry in Json.asMapList(json['styles'])) {
+      final style = TravelStyle.from(entry['style']);
+      if (style != null && entry['available'] == false) unavailable.add(style);
+    }
+    return StyleAvailability(
+      destination: Json.requiredString(json, 'destination'),
+      unavailable: unavailable,
+      fromAi: Json.string(json, 'source') == 'ai',
+    );
+  }
+
+  /// Everything on offer — what a failed call should be read as.
+  static const everything = StyleAvailability(
+    destination: '',
+    unavailable: <TravelStyle>{},
+    fromAi: false,
+  );
+
+  /// The destination asked about, trimmed by the API.
+  final String destination;
+
+  /// The styles this destination has little or none of. Hide or grey these.
+  final Set<TravelStyle> unavailable;
+
+  /// False when the answer is the catch-all rather than a judgement about
+  /// this place; [unavailable] is then empty.
+  final bool fromAi;
+}

@@ -21,8 +21,6 @@ import '../../../shared/widgets/cover_image.dart';
 import '../../../shared/widgets/action_sheet.dart';
 import '../../../shared/widgets/full_image_viewer.dart';
 import '../../create_trip/domain/plan_labels.dart';
-import '../../create_trip/presentation/create_trip_screen.dart'
-    show CreateTripRouteArgs;
 import '../../auth/presentation/providers/auth_providers.dart';
 import '../../follow/presentation/follow_actions.dart';
 import '../../follow/presentation/providers/follow_providers.dart';
@@ -46,9 +44,6 @@ import 'widgets/plan_stop_card.dart';
 import 'widgets/comment_sheet.dart';
 import 'widgets/remix_sheet.dart';
 import 'widgets/trip_content_sections.dart';
-
-/// The deep green behind a day number, shared with the plan editor's design.
-const _planGreen = Color(0xFF2E6B4C);
 
 /// Side padding for the page's one content column.
 ///
@@ -87,6 +82,9 @@ class TripDetailScreen extends ConsumerStatefulWidget {
   @override
   ConsumerState<TripDetailScreen> createState() => _TripDetailScreenState();
 }
+
+/// The cream band ตารางแผน sits on.
+const _band = Color(0xFFF6F4EF);
 
 /// The pinned bar's own height, above the status-bar inset.
 const _topBarHeight = 44.0;
@@ -392,7 +390,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
 
   /// Trip Overview with the viewer's own heart and bookmark read through the
   /// app-wide ledgers, so a tap here shows on every wall and back again.
-  Widget _overview(ApiTrip trip, {required String blurb, int? placeCount}) {
+  Widget _overview(
+    ApiTrip trip, {
+    required String blurb,
+    int? placeCount,
+    List<String> stopPhotos = const <String>[],
+  }) {
     final liked = ref.watch(tripLikedProvider)[trip.id] ?? trip.isLiked;
     final owned = _owns(trip);
     return _PostOverview(
@@ -412,11 +415,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         wasLiked: liked,
       ),
       onSave: () => _toggleSaved(trip),
-      // Posts take comments; a plan's page does not draw the thread.
+      // Every trip takes comments — plans and posts alike, one endpoint.
       comments:
           ref.watch(tripCommentCountProvider)[trip.id] ?? trip.commentCount,
-      onComment: trip.type.isPost ? () => _openComments(trip) : null,
+      onComment: () => _openComments(trip),
       onPhotoMore: _photoMore(trip),
+      stopPhotos: stopPhotos,
     );
   }
 
@@ -590,8 +594,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
           sliver: SliverToBoxAdapter(
             child: _overview(
               trip,
-              blurb: description.isNotEmpty ? description : plan.blurb,
+              // With no description of its own, the brief's styles stand in.
+              blurb: description.isNotEmpty
+                  ? description
+                  : [for (final (_, label) in plan.styles) label].join(' · '),
               placeCount: plan.stopCount,
+              stopPhotos: plan.stopPhotos,
             ),
           ),
         ),
@@ -609,11 +617,11 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         SliverFillRemaining(
           hasScrollBody: false,
           child: ColoredBox(
-            color: AppColors.screen,
+            color: _band,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
                 gutter,
-                24,
+                10,
                 gutter,
                 // The map button floats over the foot of ทริปของฉัน.
                 (_planTab == 0 ? 96 : 28) +
@@ -626,7 +634,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                     selectedIndex: _planTab,
                     onChanged: (index) => setState(() => _planTab = index),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 10),
                   if (_planTab == 1)
                     PlanBudgetTab(
                       tripId: trip.id,
@@ -650,21 +658,27 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                         stops: stops,
                         onMenu: () => _snack('ตัวเลือกแผนที่ยังไม่เปิดใช้งาน'),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 18),
                     ],
                     // One day needs no tabs to choose between.
                     if (plan.days.length > 1) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: _DayTabs(
-                          days: plan.days,
-                          selectedIndex: dayIndex,
-                          onSelect: (index) =>
-                              setState(() => _selectedDay = index),
-                        ),
+                      _DayTabs(
+                        days: plan.days,
+                        selectedIndex: dayIndex,
+                        onSelect: (index) =>
+                            setState(() => _selectedDay = index),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 22),
                     ],
+                    const Text(
+                      'ตารางแผน',
+                      style: TextStyle(
+                        color: AppColors.foreground,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     if (plan.days.isEmpty)
                       const _EmptyNote(text: 'ทริปนี้ยังไม่มีแผนการเดินทาง')
                     else if (stops.isEmpty)
@@ -746,16 +760,6 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
         switch (result) {
           case AddedToTrip(:final tripTitle):
             _snack('เพิ่ม ${stop.title} ลง $tripTitle แล้ว');
-          case AddToNewTrip():
-            // Start the new plan where this one goes.
-            final trip = ref.read(apiTripProvider(widget.tripId)).valueOrNull;
-            context.pushNamed(
-              AppRoute.createTrip.name,
-              extra: CreateTripRouteArgs(
-                destination: trip?.destination,
-                destinationPlace: trip?.destinationPlace,
-              ),
-            );
           case null:
             break;
         }
@@ -1167,10 +1171,19 @@ class _PostAuthor extends ConsumerWidget {
 /// one (a post has no schedule of its own) and fall back to the post's own
 /// figures otherwise.
 class _PostFacts extends ConsumerWidget {
-  const _PostFacts({required this.trip, this.placeCount, this.onPhotoMore});
+  const _PostFacts({
+    required this.trip,
+    this.placeCount,
+    this.onPhotoMore,
+    this.stopPhotos = const <String>[],
+  });
 
   final ApiTrip trip;
   final PhotoMore? onPhotoMore;
+
+  /// A plan's own photos — its stops' — for "ดูรูป" when it has no post
+  /// sections of its own to draw them from.
+  final List<String> stopPhotos;
 
   /// A plan's own stop count; a post counts its linked plan's places.
   final int? placeCount;
@@ -1186,7 +1199,9 @@ class _PostFacts extends ConsumerWidget {
             !hidden.hides(ReportTargetType.media, photo.mediaId!))
           photo,
     ];
-    final onPhotoMore = this.onPhotoMore;
+    final onPhotoMore = photos.isEmpty ? null : this.onPhotoMore;
+    final urls =
+        photos.isEmpty ? stopPhotos : [for (final photo in photos) photo.url];
     final linked = trip.linkedTrip;
     final schedule = linked?.schedule ?? trip.schedule;
     final start = schedule.startDate;
@@ -1211,12 +1226,12 @@ class _PostFacts extends ConsumerWidget {
       spacing: 6,
       runSpacing: 6,
       children: [
-        if (photos.isNotEmpty) ...[
+        if (urls.isNotEmpty) ...[
           _PhotosPill(
-            count: photos.length,
+            count: urls.length,
             onTap: () => showFullImages(
               context,
-              urls: [for (final photo in photos) photo.url],
+              urls: urls,
               onMore: onPhotoMore == null
                   ? null
                   : (viewerContext, index) =>
@@ -1379,7 +1394,7 @@ class _TripMenu extends StatelessWidget {
         onTap: () => _open(context),
         behavior: HitTestBehavior.opaque,
         child: const GlassCircle(
-          child: Icon(Icons.menu, size: 18, color: AppColors.postHeader),
+          child: Icon(Icons.more_vert, size: 18, color: AppColors.postHeader),
         ),
       ),
     );
@@ -1402,11 +1417,15 @@ class _PostOverview extends StatelessWidget {
     this.comments = 0,
     this.placeCount,
     this.onPhotoMore,
+    this.stopPhotos = const <String>[],
   });
 
   final ApiTrip trip;
   final String blurb;
   final int? placeCount;
+
+  /// See [_PostFacts.stopPhotos].
+  final List<String> stopPhotos;
 
   /// ⋯ on the "ดูรูป" viewer — see [TripContentSections.onPhotoMore].
   final PhotoMore? onPhotoMore;
@@ -1466,14 +1485,16 @@ class _PostOverview extends StatelessWidget {
                 fontWeight: FontWeight.w900,
               ),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            // The chips wrap among themselves too, so even a narrow phone
+            // never pushes one past the edge.
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
               children: [
                 _CountChip(
                   icon: Icons.shuffle,
                   value: trip.remixCount,
                 ),
-                const SizedBox(width: 6),
                 _CountChip(
                   key: const Key('like-chip'),
                   icon: liked ? Icons.favorite : Icons.favorite_border,
@@ -1483,7 +1504,6 @@ class _PostOverview extends StatelessWidget {
                   onTap: onLike,
                 ),
                 if (onComment != null) ...[
-                  const SizedBox(width: 6),
                   _CountChip(
                     key: const Key('comment-chip'),
                     icon: Icons.chat_bubble_outline,
@@ -1493,7 +1513,6 @@ class _PostOverview extends StatelessWidget {
                   ),
                 ],
                 if (saved != null) ...[
-                  const SizedBox(width: 6),
                   _CountChip(
                     key: const Key('save-chip'),
                     icon: saved ? Icons.bookmark : Icons.bookmark_border,
@@ -1503,7 +1522,6 @@ class _PostOverview extends StatelessWidget {
                     onTap: onSave,
                   ),
                 ] else if (_saves > 0) ...[
-                  const SizedBox(width: 6),
                   _CountChip(
                     key: const Key('save-chip'),
                     icon: Icons.bookmark_border,
@@ -1519,6 +1537,7 @@ class _PostOverview extends StatelessWidget {
           trip: trip,
           placeCount: placeCount,
           onPhotoMore: onPhotoMore,
+          stopPhotos: stopPhotos,
         ),
         if (blurb.isNotEmpty) ...[
           const SizedBox(height: 12),
@@ -1745,34 +1764,50 @@ class _DayTabs extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelect;
 
+  /// Up to this many days share the bar's width evenly; a longer trip
+  /// scrolls sideways instead of squeezing each day into a sliver.
+  static const _evenUpTo = 4;
+
   @override
   Widget build(BuildContext context) {
+    final pills = [
+      for (var i = 0; i < days.length; i++)
+        _DayPill(
+          label: 'วันที่ ${days[i].dayNumber}',
+          selected: i == selectedIndex,
+          onTap: () => onSelect(i),
+        ),
+    ];
+
     return Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: AppColors.createBg,
-        borderRadius: BorderRadius.circular(16),
+        color: AppColors.screen,
+        borderRadius: BorderRadius.circular(99),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x12000000),
+            blurRadius: 16,
+            offset: Offset(0, 4),
+          ),
+        ],
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        child: Row(
-          children: [
-            for (var i = 0; i < days.length; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
-              _DayPill(
-                label: 'วันที่ ${days[i].dayNumber}',
-                selected: i == selectedIndex,
-                onTap: () => onSelect(i),
+      child: days.length <= _evenUpTo
+          ? Row(children: [for (final pill in pills) Expanded(child: pill)])
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                children: [
+                  for (final pill in pills) SizedBox(width: 96, child: pill),
+                ],
               ),
-            ],
-          ],
-        ),
-      ),
+            ),
     );
   }
 }
 
+/// One day in [_DayTabs]: the chosen one raised on a warm cream pill.
 class _DayPill extends StatelessWidget {
   const _DayPill({
     required this.label,
@@ -1786,30 +1821,42 @@ class _DayPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4.5),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.screen : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          border: selected ? Border.all(color: AppColors.chipBorder) : null,
-          boxShadow: selected
-              ? const [
-                  BoxShadow(
-                    color: Color(0x14000000),
-                    blurRadius: 6,
-                    offset: Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? _planGreen : AppColors.muted,
-            fontSize: 13.5,
-            fontWeight: FontWeight.w800,
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(99),
+            gradient: selected
+                ? const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFF8F3EA), Color(0xFFE9DFCD)],
+                  )
+                : null,
+            boxShadow: selected
+                ? const [
+                    BoxShadow(
+                      color: Color(0x22A08A60),
+                      blurRadius: 8,
+                      offset: Offset(0, 3),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? AppColors.foreground : AppColors.muted,
+              fontSize: 15,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+            ),
           ),
         ),
       ),
@@ -1854,7 +1901,8 @@ class _EmptyNote extends StatelessWidget {
 class _PlanView {
   const _PlanView({
     required this.stopCount,
-    required this.blurb,
+    required this.styles,
+    required this.stopPhotos,
     required this.days,
   });
 
@@ -1870,13 +1918,21 @@ class _PlanView {
         (start != null && end != null ? end.difference(start).inDays + 1 : 0);
 
     var stops = 0;
-    for (final day in trip.days) {
+    final photos = <String>[];
+    final ordered = [...trip.days]
+      ..sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
+    for (final day in ordered) {
       stops += day.activities.length;
+      for (final stop in day.activities) {
+        final image = stop.location?.imageUrl;
+        if (image != null && image.isNotEmpty) photos.add(image);
+      }
     }
 
     return _PlanView(
       stopCount: stops,
-      blurb: _blurb(trip.brief),
+      styles: _styles(trip.brief),
+      stopPhotos: photos,
       days: _daysOf(trip, dayCount, start),
     );
   }
@@ -1918,19 +1974,23 @@ class _PlanView {
 
   final int stopCount;
 
-  /// What Trip Overview prints when the plan has no description of its own:
-  /// the brief's styles, which is what the page showed before
-  /// `ApiTrip.description` was readable.
-  final String blurb;
+  /// The brief's styles as ภาพรวมทริป's chips — the wizard's own glyph for
+  /// each, and a plain tag for one the planner typed in.
+  final List<(IconData, String)> styles;
+
+  /// Every stop's photo, day by day — what "ดูรูป (N)" opens on a plan.
+  final List<String> stopPhotos;
 
   /// Ordered by day number; empty before an itinerary exists.
   final List<ItineraryDay> days;
 
-  static String _blurb(TripPlanBrief? brief) {
-    if (brief == null) return '';
-    return <String>[
-      ...brief.styles.map((style) => styleLabel(style) ?? style.wire),
-      ...brief.customStyles,
-    ].join(' · ');
+  static List<(IconData, String)> _styles(TripPlanBrief? brief) {
+    if (brief == null) return const <(IconData, String)>[];
+    return <(IconData, String)>[
+      for (final style in brief.styles)
+        (styleIcon(style), styleLabel(style) ?? style.wire),
+      for (final custom in brief.customStyles)
+        if (custom.trim().isNotEmpty) (Icons.sell_outlined, custom.trim()),
+    ];
   }
 }

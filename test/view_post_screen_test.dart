@@ -492,14 +492,19 @@ void main() {
     });
 
     // A fresh test, not a re-pump: an unchanged tree keeps the cached trip.
-    testWidgets('a plan has no 💬', (tester) async {
+    testWidgets('a plan takes comments too', (tester) async {
       phone(tester);
       await _pumpPost(
         tester,
         viewer: _visitor,
-        trip: {..._postJson(), 'type': 'plan_trip'},
+        trip: {..._postJson(), 'type': 'plan_trip', 'commentCount': 3},
       );
-      expect(find.byKey(const Key('comment-chip')), findsNothing);
+      final chip = find.byKey(const Key('comment-chip'));
+      expect(chip, findsOneWidget);
+      expect(
+        find.descendant(of: chip, matching: find.text('3')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('the sheet lists the thread, marks the owner, opens replies',

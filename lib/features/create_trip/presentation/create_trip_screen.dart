@@ -128,6 +128,16 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
   int _step = 0;
 
   final List<String> _selectedVibes = <String>[];
+
+  /// Styles the destination has little or none of, which the สไตล์การเที่ยว
+  /// step leaves out. Empty until the answer lands, and empty again if the
+  /// ask fails: every style stays on offer rather than none.
+  Set<TravelStyle> _unavailableStyles = const <TravelStyle>{};
+
+  /// The destination [_unavailableStyles] was fetched for, so reopening the
+  /// step does not ask again and a changed destination does.
+  String? _availabilityFor;
+
   final _scrollController = ScrollController();
   final _headerKey = GlobalKey();
 
@@ -464,7 +474,10 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
 
   /// Step one: ten pictures, any number of them.
   List<Widget> _styleStep() {
-    final labels = styleByLabel.keys.toList(growable: false);
+    // A style the destination has little or none of is left out altogether.
+    final labels = styleByLabel.keys
+        .where((label) => !_unavailableStyles.contains(styleByLabel[label]))
+        .toList(growable: false);
     return [
       LayoutBuilder(
         builder: (context, constraints) {
@@ -791,6 +804,35 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
     setState(() {});
   }
 
+  /// Asks which styles suit the destination, once per destination.
+  ///
+  /// Fired as soon as a destination is chosen rather than when the step opens,
+  /// so the answer is usually there before the cards are. Nothing waits on it
+  /// and nothing is shown while it is in flight: the step simply offers every
+  /// style until it lands.
+  Future<void> _loadStyleAvailability() async {
+    final destination = _destinationController.text.trim();
+    if (destination.isEmpty || destination == _availabilityFor) return;
+    _availabilityFor = destination;
+    StyleAvailability answer;
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      answer = await api.trips.styleAvailability(destination);
+    } catch (_) {
+      // A network failure or a 429 reads the same as the API's own fallback.
+      answer = StyleAvailability.everything;
+    }
+    if (!mounted || destination != _availabilityFor) return;
+    setState(() {
+      _unavailableStyles = answer.unavailable;
+      // A style the new destination does not have must not stay ticked: the
+      // planner skips it anyway, so leaving it lit would be a lie.
+      _selectedVibes.removeWhere(
+        (label) => _unavailableStyles.contains(styleByLabel[label]),
+      );
+    });
+  }
+
   void _toggleVibe(String vibe) {
     setState(() {
       if (_selectedVibes.contains(vibe)) {
@@ -891,6 +933,7 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
       // would send the planner places nowhere near the new one.
       if (changed) _picks.clear();
     });
+    unawaited(_loadStyleAvailability());
     // The field is read-only, so it never revalidates on its own: without
     // this, "กรุณาเลือกจุดหมายปลายทาง" stays under a destination that has
     // just been chosen.
@@ -914,6 +957,9 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
       _formKey.currentState?.validate();
       return;
     }
+    // A trip opened for editing arrives with its destination already filled,
+    // so the picker never ran.
+    unawaited(_loadStyleAvailability());
     _goToStep(1);
   }
 

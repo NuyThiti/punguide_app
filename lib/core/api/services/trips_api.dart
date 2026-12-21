@@ -504,6 +504,22 @@ class TripsApi {
     return PlanGenerationResult.fromJson(Json.asMap(body));
   }
 
+  /// Which travel styles are worth offering for [destination], for the
+  /// สไตล์การเที่ยว step.
+  ///
+  /// Needs no sign-in, and never fails over the model: an unreachable AI or
+  /// an unknown place comes back with everything available. Answers for a
+  /// place already asked about are served from the API's own 30-day cache, so
+  /// only the first ask for a place is slow (1-3s, 8s at worst). Case and
+  /// surrounding spaces do not matter.
+  Future<StyleAvailability> styleAvailability(String destination) async {
+    final body = await _client.get<Map<String, dynamic>>(
+      '/trips/plan/style-availability',
+      query: <String, dynamic>{'destination': destination},
+    );
+    return StyleAvailability.fromJson(Json.asMap(body));
+  }
+
   /// Copies someone's trip into a private draft of your own.
   ///
   /// [startDate] and [endDate] go together, and the span has to match the

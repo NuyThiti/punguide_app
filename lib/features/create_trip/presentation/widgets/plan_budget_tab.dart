@@ -281,18 +281,14 @@ class _HeadingRow extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         // Three actions do not fit a phone beside the heading, so they wrap
         // onto their own line rather than shrinking into unreadable chips.
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 4,
+          runSpacing: 4,
           children: [
-            _BudgetAction(
-              label: 'แชร์',
-              icon: Icons.ios_share,
-              onTap: onShare,
-            ),
+        
             if (onEditBudget case final onEdit?)
               _BudgetAction(
                 label: 'แก้ไขงบ',

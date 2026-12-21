@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/api/api_providers.dart';
 import '../../../core/api/pluno_api.dart';
+import '../../../core/config/feature_flags.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
@@ -272,7 +273,7 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
           stops: day?.stops ?? const <Activity>[],
           onMenu: () => _todo('ตัวเลือกแผนที่ยังไม่เปิดใช้งาน'),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
       ],
       _DaySelector(
         days: days,
@@ -280,7 +281,7 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
         onSelect: (i) => setState(() => _selectedDay = i),
         onAddDay: () => _todo('เพิ่มวันยังไม่เปิดใช้งาน'),
       ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 10),
       if (day == null || day.stops.isEmpty)
         const _EmptyNote('ยังไม่มีสถานที่ในวันนี้')
       else
@@ -329,7 +330,7 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
           onTap: () => _addPlaceManually(plan, _dayAt(plan)),
         ),
       ),
-      const SizedBox(height: 18),
+      const SizedBox(height: 10),
       // Only when there is something to show: an empty panel that opens onto
       // "no accommodation yet" is a tap that leads nowhere. It appears once
       // the budget read (where accommodations come from) has some.
@@ -340,7 +341,7 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
           onToggle: () => setState(() => _lodgingOpen = !_lodgingOpen),
           child: _LodgingList(items: lodging),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
       ],
       _CollapsibleSection(
         title: 'ตารางแผน',
@@ -2209,8 +2210,10 @@ class _ScheduleList extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        _ExploreBanner(onTap: callbacks.onExplore),
-        const SizedBox(height: 12),
+        if (kScheduleExploreBannerEnabled) ...[
+          _ExploreBanner(onTap: callbacks.onExplore),
+          const SizedBox(height: 12),
+        ],
         if (notice != null) ...[notice!, const SizedBox(height: 12)],
         if (days.isEmpty)
           const _EmptyNote('ยังไม่มีวันในแผนนี้')

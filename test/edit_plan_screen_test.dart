@@ -471,6 +471,14 @@ void main() {
     expect(find.byKey(addPlaceButtonKey), findsOneWidget);
   });
 
+  testWidgets('ตารางแผน no longer carries the explore banner', (tester) async {
+    await tester.pumpWidget(_harness());
+    await tester.pumpAndSettle();
+
+    expect(find.text('วันที่ 1'), findsOneWidget);
+    expect(find.text('ยังไม่รู้จะไปไหน? สำรวจสถานที่แนะนำ'), findsNothing);
+  });
+
   testWidgets('ตารางแผน collapses and ที่พักของคุณ opens', (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
@@ -2438,8 +2446,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// Scoped to the sheet: the plan behind it has its own explore banner, and
-    /// "เพิ่มสถานที่" is both the sheet's title and its button.
+    /// Scoped to the sheet: "เพิ่มสถานที่" is both the sheet's title and its
+    /// button.
     Finder inSheet(String text) => find.descendant(
           of: find.byType(AddPlaceSheet),
           matching: find.text(text),
