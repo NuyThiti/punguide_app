@@ -31,6 +31,7 @@ export 'models/destination_place.dart';
 export 'models/enums.dart';
 export 'models/expense.dart';
 export 'models/follow.dart';
+export 'models/home_rails.dart';
 export 'models/json.dart' show Json, Patch;
 export 'models/media.dart';
 export 'models/place.dart';

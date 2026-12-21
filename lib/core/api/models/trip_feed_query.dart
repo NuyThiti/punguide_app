@@ -26,6 +26,7 @@ class TripFeedQuery {
     this.q,
     this.destination,
     this.type,
+    this.category,
     this.planModes = const <PlanMode>[],
     this.isAiGenerated,
     this.styles = const <TravelStyle>[],
@@ -52,6 +53,14 @@ class TripFeedQuery {
     this.limit,
     this.offset,
   });
+
+  /// Home's tab, which the server expands into a `type` + `planMode` pair of
+  /// its own. AND'd with everything else here, so a `category` and a `type`
+  /// that disagree return nothing rather than either one winning.
+  ///
+  /// [TripCategory.all] sends no key, which is the unfiltered feed every
+  /// other caller already asks for.
+  final TripCategory? category;
 
   /// Free text, matched case-insensitively against everything a trip shows as
   /// words: title, destination, description, its resolved place, its creator,
@@ -147,6 +156,7 @@ class TripFeedQuery {
         'q': _limited(_text(q), 200),
         'destination': _text(destination),
         'type': type?.wire,
+        'category': category?.query,
         'planMode': _joinWire(planModes.map((mode) => mode.wire)),
         'isAiGenerated': isAiGenerated,
         'styles': _joinWire(styles.map((style) => style.wire)),
@@ -186,6 +196,7 @@ class TripFeedQuery {
         q: q,
         destination: destination,
         type: type,
+        category: category,
         planModes: planModes,
         isAiGenerated: isAiGenerated,
         styles: styles,

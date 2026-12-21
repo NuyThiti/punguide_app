@@ -128,6 +128,38 @@ enum PlanMode {
   static PlanMode? from(Object? value) => _lookup(values, value);
 }
 
+/// Home's tab, as `GET /trips`, `/trips/popular-destinations` and
+/// `/trips/top-creators` all read it under the key `category`.
+///
+/// One value, three endpoints: the whole page answers to the same tab, so
+/// the rails and the wall cannot end up describing different feeds.
+///
+/// **"Ai" here means the wizard and nothing else.** [aiTrip] is
+/// `planMode: ai` — a person who planned with the assistant. A post written
+/// by an AI Influencer is a different question entirely, asked through
+/// `isAiGenerated` and `creator.isAiCreator`, and those rows sit under
+/// [trip] like any other plan.
+///
+/// [all] is sent as no key at all rather than the word "all": an unfiltered
+/// feed is the one shape that worked before this parameter existed, and it
+/// is the shape every other caller of `GET /trips` still sends.
+enum TripCategory {
+  all('all'),
+  trip('trip'),
+  aiTrip('ai_trip'),
+  guidebook('guidebook');
+
+  const TripCategory(this.wire);
+
+  final String wire;
+
+  /// What goes on the query string — null for [all], which is sent by
+  /// leaving the key off.
+  String? get query => this == TripCategory.all ? null : wire;
+
+  static TripCategory? from(Object? value) => _lookup(values, value);
+}
+
 /// The database's place taxonomy — what `Place.category` uses.
 enum PlaceCategory {
   attraction('attraction'),

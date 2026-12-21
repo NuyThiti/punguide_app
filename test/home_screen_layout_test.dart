@@ -71,13 +71,16 @@ void main() {
     // One each: the category chips that used to double every heading went
     // with the redesign, leaving the tab row as Home's only filter.
     expect(find.text('จุดหมายยอดนิยม'), findsOneWidget);
-    expect(find.text('Ai ครีเอเตอร์'), findsOneWidget);
+    // ทั้งหมด is up, so the creators rail is the busiest creators of the
+    // whole feed — the Ai name belongs to the Ai ทริป cut alone.
+    expect(find.text('ครีเอเตอร์ยอดนิยม'), findsOneWidget);
+    expect(find.text('Ai ครีเอเตอร์'), findsNothing);
     // The wall's own heading, which unlike the rails' two offers no
     // ดูทั้งหมด — there is nowhere further to go.
     expect(find.text('ปันไกด์ยอดนิยมทั้งหมด'), findsOneWidget);
     expect(find.text('ดูทั้งหมด'), findsNWidgets(2));
     // The four tabs, ทั้งหมด first and lit.
-    for (final label in ['ทั้งหมด', 'แผนทริป', 'Ai แผนทริป', 'ไกด์บุ๊ก']) {
+    for (final label in ['ทั้งหมด', 'ทริป', 'Ai ทริป', 'ไกด์บุ๊ก']) {
       expect(
         find.descendant(
           of: find.byType(PunGuideTabs),
@@ -87,7 +90,7 @@ void main() {
         reason: label,
       );
     }
-    // ไกด์บุ๊ก sits last, after Ai แผนทริป.
+    // ไกด์บุ๊ก sits last, after Ai ทริป.
     double tabX(String label) => tester
         .getCenter(find
             .descendant(
@@ -96,8 +99,8 @@ void main() {
             )
             .first)
         .dx;
-    expect(tabX('ไกด์บุ๊ก'), greaterThan(tabX('Ai แผนทริป')));
-    expect(tabX('Ai แผนทริป'), greaterThan(tabX('แผนทริป')));
+    expect(tabX('ไกด์บุ๊ก'), greaterThan(tabX('Ai ทริป')));
+    expect(tabX('Ai ทริป'), greaterThan(tabX('ทริป')));
     Finder inNav(String label) => find.descendant(
           of: find.byType(AppBottomNav),
           matching: find.text(label),
@@ -109,8 +112,8 @@ void main() {
     expect(inNav('โปรไฟล์'), findsOneWidget);
     // ทั้งหมด is the tab in force, so the wall is already showing.
     expect(find.text(_trips.first.title), findsOneWidget);
-    // Once on the card, and once more on the Ai ครีเอเตอร์ rail, which is
-    // built from the same creators the rows carry.
+    // Once on the card, and once more on the creators rail, which is built
+    // from the same creators the rows carry.
     expect(find.text('makitravels'), findsNWidgets(2));
   });
 
@@ -227,53 +230,89 @@ void main() {
     expect(tester.getTopLeft(chips), pinned);
   });
 
-  testWidgets('the tabs cut the wall; the rails stay put', (tester) async {
+  testWidgets('the tabs cut the whole page, rails and all', (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 852 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
+    // Three rows that share nothing: a different destination and a different
+    // creator each, so a rail cut by the tab can only be carrying the rows
+    // that tab kept.
     await tester.pumpWidget(_harness(<TripListItem>[
-      feedTrip(id: 'plan', title: 'แผนสามวัน'),
-      TripListItem.fromJson(
-        feedTripJson(id: 'guide', title: 'คู่มือเยาวราช', type: 'content'),
-      ),
-      TripListItem.fromJson(
-        feedTripJson(id: 'wizard', title: 'แผนจากวิซาร์ด', planMode: 'ai'),
-      ),
+      TripListItem.fromJson(feedTripJson(
+        id: 'plan',
+        title: 'แผนสามวัน',
+        destination: 'เชียงใหม่, ไทย',
+        country: 'ไทย',
+        creatorName: 'planner',
+      )),
+      TripListItem.fromJson(feedTripJson(
+        id: 'guide',
+        title: 'คู่มือเยาวราช',
+        type: 'content',
+        destination: 'โตเกียว, ญี่ปุ่น',
+        country: 'ญี่ปุ่น',
+        creatorName: 'writer',
+      )),
+      TripListItem.fromJson(feedTripJson(
+        id: 'wizard',
+        title: 'แผนจากวิซาร์ด',
+        planMode: 'ai',
+        destination: 'ปูซาน, เกาหลีใต้',
+        country: 'เกาหลีใต้',
+        creatorName: 'botplanner',
+      )),
     ]));
     await tester.pumpAndSettle();
 
-    // ทั้งหมด is the tab the design opens on: every row is on the wall.
+    // ทั้งหมด is the tab the design opens on: every row is on the wall, and
+    // every row's destination and creator is on the rails above it.
     expect(find.text('คู่มือเยาวราช'), findsOneWidget);
     expect(find.text('แผนสามวัน'), findsOneWidget);
     expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
+    expect(find.byType(DestinationCard), findsNWidgets(3));
+    expect(find.text('ครีเอเตอร์ยอดนิยม'), findsOneWidget);
 
-    // ไกด์บุ๊ก is the write-ups alone.
+    // ไกด์บุ๊ก is the write-ups alone — and so are the rails: the one
+    // destination written about, and the one person who wrote it.
     await _tapTab(tester, 'ไกด์บุ๊ก');
     expect(find.text('คู่มือเยาวราช'), findsOneWidget);
     expect(find.text('แผนสามวัน'), findsNothing);
+    expect(find.byType(DestinationCard), findsOneWidget);
+    expect(find.text('ญี่ปุ่น'), findsOneWidget);
+    expect(find.text('ไทย'), findsNothing);
+    expect(find.text('writer'), findsWidgets);
+    expect(find.text('planner'), findsNothing);
 
-    // แผนทริป takes the plans the wizard did not make. The fixture carries
-    // no planMode at all, which is what a row stored before the column
-    // existed looks like.
+    // ทริป takes the plans the wizard did not make. The fixture carries no
+    // planMode at all, which is what a row stored before the column existed
+    // looks like.
     await _showPlans(tester);
     expect(find.text('แผนสามวัน'), findsOneWidget);
     expect(find.text('คู่มือเยาวราช'), findsNothing);
     expect(find.text('แผนจากวิซาร์ด'), findsNothing);
+    expect(find.text('ไทย'), findsOneWidget);
+    expect(find.text('ญี่ปุ่น'), findsNothing);
+    // Still the plain heading: these are not AI creators.
+    expect(find.text('ครีเอเตอร์ยอดนิยม'), findsOneWidget);
+    expect(find.text('Ai ครีเอเตอร์'), findsNothing);
 
-    // Ai แผนทริป is `planMode: ai`, and nothing else: the two plan tabs are
-    // a cut of the wall, not two copies of it.
-    await _tapTab(tester, 'Ai แผนทริป');
+    // Ai ทริป is `planMode: ai`, and nothing else. This is the one tab whose
+    // rail really is made of AI creators, so it is the one that says so.
+    await _tapTab(tester, 'Ai ทริป');
     expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
     expect(find.text('แผนสามวัน'), findsNothing);
+    expect(find.text('เกาหลีใต้'), findsOneWidget);
+    expect(find.text('botplanner'), findsWidgets);
+    expect(find.text('Ai ครีเอเตอร์'), findsOneWidget);
+    expect(find.text('ครีเอเตอร์ยอดนิยม'), findsNothing);
 
-    // ทั้งหมด puts the whole wall back, and the rails never stood down for
-    // any of it: the tabs cut the wall, not the page.
+    // ทั้งหมด puts the whole page back.
     await _tapTab(tester, 'ทั้งหมด');
     expect(find.text('แผนสามวัน'), findsOneWidget);
     expect(find.text('คู่มือเยาวราช'), findsOneWidget);
     expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
-    expect(find.byType(DestinationCard), findsWidgets);
+    expect(find.byType(DestinationCard), findsNWidgets(3));
     expect(
       find.descendant(
         of: find.byType(HomeSectionHeader),
@@ -364,7 +403,7 @@ void main() {
       (tester) async {
     _phone(tester);
 
-    final adapter = feedAdapter(<Map<String, dynamic>>[feedTripJson()]);
+    final adapter = homeAdapter(<Map<String, dynamic>>[feedTripJson()]);
     await tester.pumpWidget(
       ProviderScope(
         overrides: paigunOverrides(adapter),
@@ -388,7 +427,59 @@ void main() {
     // the ไปกัน board's business.
     final queries = adapter.queriesOf('GET /trips');
     expect(queries, hasLength(1));
-    expect(queries.single, isEmpty);
+    expect(queries.single, <String, dynamic>{'sort': 'popular'});
+
+    // ทั้งหมด sends no category at all — the unfiltered feed is the one
+    // shape that worked before the parameter existed.
+    expect(
+      adapter.queriesOf('GET /trips/popular-destinations').single,
+      <String, dynamic>{'limit': 10},
+    );
+    expect(
+      adapter.queriesOf('GET /trips/top-creators').single,
+      <String, dynamic>{'limit': 10},
+    );
+  });
+
+  testWidgets('every section of the page carries the same category',
+      (tester) async {
+    _phone(tester);
+
+    final adapter = homeAdapter(<Map<String, dynamic>>[feedTripJson()]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: paigunOverrides(adapter),
+        child: MaterialApp.router(
+          routerConfig: GoRouter(
+            routes: [
+              GoRoute(
+                path: '/',
+                name: AppRoute.home.name,
+                builder: (_, __) => const HomeScreen(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await _tapTab(tester, 'Ai ทริป');
+
+    // The wall and both rails, all three asking the same question. A tab
+    // that reached only one of them is the bug this guards.
+    expect(
+      adapter.queriesOf('GET /trips').last,
+      <String, dynamic>{'category': 'ai_trip', 'sort': 'popular'},
+    );
+    expect(
+      adapter.queriesOf('GET /trips/popular-destinations').last,
+      <String, dynamic>{'category': 'ai_trip', 'limit': 10},
+    );
+    expect(
+      adapter.queriesOf('GET /trips/top-creators').last,
+      <String, dynamic>{'category': 'ai_trip', 'limit': 10},
+    );
   });
 
   testWidgets('a Home card wears no distance chip', (tester) async {
@@ -450,6 +541,7 @@ void main() {
     // With no trips there is nothing to derive either rail from, so both
     // sections drop out entirely — heading and all.
     expect(find.text('จุดหมายยอดนิยม'), findsNothing);
+    expect(find.text('ครีเอเตอร์ยอดนิยม'), findsNothing);
     expect(find.text('Ai ครีเอเตอร์'), findsNothing);
   });
 }
@@ -479,4 +571,4 @@ Future<void> _tapTab(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _showPlans(WidgetTester tester) => _tapTab(tester, 'แผนทริป');
+Future<void> _showPlans(WidgetTester tester) => _tapTab(tester, 'ทริป');

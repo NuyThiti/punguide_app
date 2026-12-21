@@ -173,11 +173,86 @@ List<Override> homeOverrides(
 
   /// The account's own profile read. Pass `_noProfile` to make it come back
   /// null, as a failed or still-loading read does.
+
+  /// Pass these to answer the two rails with something of your own rather
+  /// than with what [trips] happens to imply.
+  List<PopularDestination>? destinations,
+  List<TopCreator>? creators,
 }) {
+  List<TripListItem> cut(TripCategory category) =>
+      trips.where((trip) => _inCategory(trip, category)).toList(growable: false);
+
   return <Override>[
     homeFeedProvider.overrideWith(() => _StubHomeFeed(trips)),
+    // Home's three requests now each carry the tab, and the server is what
+    // applies it. These stubs stand in for that: one list of rows, cut the
+    // way the API documents, so a test still writes rows and reads a page.
+    homeWallProvider.overrideWith((ref, category) async => cut(category)),
+    popularDestinationsProvider.overrideWith(
+      (ref, category) async => destinations ?? _destinationsFrom(cut(category)),
+    ),
+    topCreatorsProvider.overrideWith(
+      (ref, category) async => creators ?? _creatorsFrom(cut(category)),
+    ),
     authSessionProvider.overrideWith((ref) => AuthController(session)),
   ];
+}
+
+/// The server's `category` rules, as `docs` spells them: **the wizard alone**
+/// is Ai ทริป. A plan an AI Influencer wrote is `isAiGenerated`, which is a
+/// different question, and it lands under ทริป with every other plan.
+bool _inCategory(TripListItem trip, TripCategory category) =>
+    switch (category) {
+      TripCategory.all => true,
+      TripCategory.trip =>
+        trip.type == TripType.planTrip && trip.planMode != PlanMode.ai,
+      TripCategory.aiTrip =>
+        trip.type == TripType.planTrip && trip.planMode == PlanMode.ai,
+      TripCategory.guidebook => trip.type == TripType.content,
+    };
+
+/// A stand-in for `GET /trips/popular-destinations`: the places the given
+/// rows are about, most-used first. Not the server's scoring — a fake that
+/// ranked by likes would only be testing the fake.
+List<PopularDestination> _destinationsFrom(List<TripListItem> trips) {
+  final counts = <String, int>{};
+  final covers = <String, Media?>{};
+  for (final trip in trips) {
+    final name = trip.destinationPlace?.country?.trim().isNotEmpty == true
+        ? trip.destinationPlace!.country!.trim()
+        : trip.destination.trim();
+    if (name.isEmpty) continue;
+    counts[name] = (counts[name] ?? 0) + 1;
+    covers[name] ??= trip.coverImage;
+  }
+  final names = counts.keys.toList()
+    ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+  return [
+    for (final name in names)
+      PopularDestination(
+        destination: name,
+        tripCount: counts[name]!,
+        coverImage: covers[name],
+      ),
+  ];
+}
+
+/// A stand-in for `GET /trips/top-creators`, derived the same way.
+List<TopCreator> _creatorsFrom(List<TripListItem> trips) {
+  final seen = <String, TopCreator>{};
+  for (final trip in trips) {
+    final creator = trip.creator;
+    if (creator == null || seen.containsKey(creator.id)) continue;
+    seen[creator.id] = TopCreator(
+      userId: creator.id,
+      name: creator.name,
+      avatarUrl: creator.avatarUrl,
+      isAiCreator: creator.isAiCreator,
+      coverImage: trip.coverImage,
+      tripCount: 1,
+    );
+  }
+  return seen.values.toList(growable: false);
 }
 
 class _StubHomeFeed extends HomeFeedNotifier {
@@ -206,6 +281,23 @@ List<Override> paigunOverrides(
     authSessionProvider.overrideWith((ref) => AuthController(session)),
   ];
 }
+
+/// The three endpoints Home calls, answered without a server: the wall from
+/// [rows], and both rails empty.
+///
+/// Empty rails on purpose — a test driving the real transport is asking what
+/// went *up*, and a rail that returned rows would only add cards to measure.
+FakeAdapter homeAdapter(List<Map<String, dynamic>> rows) => FakeAdapter(
+      <String, List<FakeReply>>{
+        'GET /trips': <FakeReply>[FakeReply(200, rows)],
+        'GET /trips/popular-destinations': <FakeReply>[
+          FakeReply(200, const <Map<String, dynamic>>[]),
+        ],
+        'GET /trips/top-creators': <FakeReply>[
+          FakeReply(200, const <Map<String, dynamic>>[]),
+        ],
+      },
+    );
 
 /// A `GET /trips` that answers every wall with [rows].
 FakeAdapter feedAdapter(List<Map<String, dynamic>> rows) => FakeAdapter(

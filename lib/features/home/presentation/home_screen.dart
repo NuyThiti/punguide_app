@@ -37,7 +37,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// This is now Home's only filter. The category chips that used to stand
   /// a single section up are gone with the redesign: the rails are always
   /// on, and the one control under the hero cuts the wall by trip type.
-  PunGuideTab _tab = PunGuideTab.all;
+  /// The tab that is up, read from [homeTabProvider] so the two rails above
+  /// the wall are cut by the same answer. Kept as a getter rather than a
+  /// field: nothing here owns it any more.
+  PunGuideTab get _tab => ref.watch(homeTabProvider);
 
   /// Gap between the hero and the tab row inside the list.
   static const _filterGap = 5.0;
@@ -100,9 +103,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final feed = ref.watch(visibleHomeFeedProvider);
-    final destinations = ref.watch(topDestinationsProvider);
-    final creators = ref.watch(topCreatorsProvider);
+    // Three requests, one `category`: the wall and the two rails above it
+    // are cut by the same tab server-side, so they cannot describe
+    // different feeds.
+    final feed = ref.watch(homeTabWallProvider);
+    final destinations = ref.watch(homeDestinationsProvider).valueOrNull ??
+        const <PopularDestination>[];
+    final creators =
+        ref.watch(homeCreatorsProvider).valueOrNull ?? const <TopCreator>[];
     // The same origin the ไปกัน board measures from, so the address under
     // Home's greeting and the one over that board can never disagree.
     final origin = ref.watch(paigunOriginProvider);
@@ -112,7 +120,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         children: [
           RefreshIndicator(
             color: AppColors.loading,
-            onRefresh: () => ref.read(homeFeedProvider.notifier).refresh(),
+            onRefresh: _refresh,
             child: ListView(
               controller: _scroll,
               // The ปันไกด์ band runs to the foot of the list, so it owns the
@@ -152,7 +160,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           const SizedBox(width: DestinationCard.gap),
                       itemBuilder: (context, index) => DestinationCard(
                         destination: destinations[index],
-                        onTap: () => _openSearch(destinations[index].name),
+                        onTap: () =>
+                            _openSearch(destinations[index].destination),
                       ),
                     ),
                   ),
@@ -160,7 +169,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 if (creators.isNotEmpty) ...[
                   const SizedBox(height: _sectionGap),
                   HomeSectionHeader(
-                    title: 'Ai ครีเอเตอร์',
+                    // Only the Ai ทริป cut is made of AI creators; calling
+                    // the rail that under the other tabs would put the mark
+                    // on people who never used it.
+                    title: _tab == PunGuideTab.aiPlanTrip
+                        ? 'Ai ครีเอเตอร์'
+                        : 'ครีเอเตอร์ยอดนิยม',
                     onSeeAll: _openSearch,
                   ),
                   const SizedBox(height: _headingGap),
@@ -179,7 +193,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         creator: creators[index],
                         onTap: () => context.pushNamed(
                           AppRoute.userProfile.name,
-                          params: {'userId': creators[index].id},
+                          params: {'userId': creators[index].userId},
                         ),
                       ),
                     ),
@@ -206,8 +220,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                     error: (error, _) => _ErrorState(
                       error: error,
-                      onRetry: () =>
-                          ref.read(homeFeedProvider.notifier).refresh(),
+                      onRetry: _refresh,
                     ),
                   ),
                 ),
@@ -272,8 +285,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _filterBar() {
     return PunGuideTabs(
       active: _tab,
-      onSelected: (tab) => setState(() => _tab = tab),
+      onSelected: (tab) => ref.read(homeTabProvider.notifier).state = tab,
     );
+  }
+
+  /// Pull-to-refresh, and the wall's own retry.
+  ///
+  /// All three of the page's requests, not just the wall: they are one view
+  /// of one tab, and refreshing a third of it would leave the rails stating
+  /// yesterday's ranking over today's cards. The shared feed goes too —
+  /// search and the destination picker read it, and a pull on Home is the
+  /// only thing that refetches it.
+  Future<void> _refresh() async {
+    final category = ref.read(homeCategoryProvider);
+    ref
+      ..invalidate(homeWallProvider(category))
+      ..invalidate(popularDestinationsProvider(category))
+      ..invalidate(topCreatorsProvider(category));
+    await Future.wait(<Future<void>>[
+      ref.read(homeWallProvider(category).future).then((_) {}),
+      ref.read(homeFeedProvider.notifier).refresh(),
+    ]);
   }
 
   /// Opens search, optionally seeded with a destination the traveller tapped.
@@ -284,12 +316,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _buildPunGuideGrid(List<TripListItem> rows) {
-    final items = rows.where(_tab.matches).toList(growable: false);
+  Widget _buildPunGuideGrid(List<TripListItem> items) {
     if (items.isEmpty) {
-      // An empty wall under a tab is a filter result, not an empty app:
-      // saying "ปันไกด์ทริปแรก" there would be wrong twice over.
-      return rows.isEmpty
+      // The server already applied the tab, so an empty answer under
+      // ทั้งหมด is an empty app and an empty answer anywhere else is a
+      // filter result. Saying "ปันไกด์ทริปแรก" for the second would be
+      // wrong twice over.
+      return _tab == PunGuideTab.all
           ? const _EmptyState(
               title: 'ยังไม่มีทริป',
               subtitle: 'เริ่มปันไกด์ทริปแรกของคุณได้เลย',

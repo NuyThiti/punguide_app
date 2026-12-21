@@ -5,11 +5,13 @@ import '../../../../core/api/pluno_api.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/widgets/cover_image.dart';
 import '../../../create_trip/domain/plan_labels.dart';
-import '../../domain/creator.dart';
 
-/// One plate on the "Ai ครีเอเตอร์" rail: a photo from their trips, their
-/// face ringed in the brand sweep, their name, and what they mostly post
-/// about.
+/// One plate on the creators rail: a photo from their trips, their face
+/// ringed in the brand sweep, their name, and the line under it.
+///
+/// Both kinds of account land here — the sparkle on the avatar and the chip
+/// under the name are the AI Influencers' alone, and a real person's card
+/// simply goes without them.
 class CreatorCard extends StatelessWidget {
   const CreatorCard({
     super.key,
@@ -17,7 +19,7 @@ class CreatorCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final Creator creator;
+  final TopCreator creator;
   final VoidCallback onTap;
 
   /// Same width as a destination plate, so the two rails line up column for
@@ -47,7 +49,8 @@ class CreatorCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (creator.coverImage case final image?)
+              if (creator.coverImage?.urls.large case final image?
+                  when image.isNotEmpty)
                 CoverImage(source: image, fit: BoxFit.cover)
               else
                 const ColoredBox(color: Color(0xFFE6E2DC)),
@@ -71,7 +74,10 @@ class CreatorCard extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 child: Column(
                   children: [
-                    _RingedAvatar(avatarUrl: creator.avatarUrl),
+                    _RingedAvatar(
+                      avatarUrl: creator.avatarUrl,
+                      isAiCreator: creator.isAiCreator,
+                    ),
                     const SizedBox(height: 6),
                     Text(
                       creator.name,
@@ -87,7 +93,9 @@ class CreatorCard extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    if (creator.style case final style?) _StylePill(style),
+                    if (creator.tagline case final tagline?
+                        when tagline.trim().isNotEmpty)
+                      _TaglinePill(tagline.trim()),
                   ],
                 ),
               ),
@@ -99,11 +107,13 @@ class CreatorCard extends StatelessWidget {
   }
 }
 
-/// The face, inside the ring, with the assistant's mark on its shoulder.
+/// The face, inside the ring, with the assistant's mark on its shoulder when
+/// the account is an AI Influencer — and nothing there when it is a person.
 class _RingedAvatar extends StatelessWidget {
-  const _RingedAvatar({required this.avatarUrl});
+  const _RingedAvatar({required this.avatarUrl, required this.isAiCreator});
 
   final String? avatarUrl;
+  final bool isAiCreator;
 
   /// The ring's own weight. Thin enough to read as a rim rather than a second
   /// circle, which is what the mock draws.
@@ -147,32 +157,37 @@ class _RingedAvatar extends StatelessWidget {
           ),
           // Low and to the right, overlapping the rim the way a badge on a
           // chat avatar does.
-          Positioned(
-            right: -2,
-            bottom: 2,
-            // The badge carries its own radial gradient and white sparkles,
-            // so it is drawn whole — no container, no tint.
-            child: SvgPicture.asset(
-              'assets/icons/ai_badge.svg',
-              width: 24,
-              height: 25,
+          if (isAiCreator)
+            Positioned(
+              right: -2,
+              bottom: 2,
+              // The badge carries its own radial gradient and white
+              // sparkles, so it is drawn whole — no container, no tint.
+              child: SvgPicture.asset(
+                'assets/icons/ai_badge.svg',
+                width: 24,
+                height: 25,
+              ),
             ),
-          ),
         ],
       ),
     );
   }
 }
 
-/// "สายอาหาร", "สายภูเขา" — their most-used style tag, read as a sentence.
-class _StylePill extends StatelessWidget {
-  const _StylePill(this.style);
+/// "สายคาเฟ่", "สายภูเขา" — the line the API sends under the name.
+///
+/// Free text, not an enum: when it happens to be the name of a style the app
+/// draws, the pill wears that glyph; otherwise it is the words alone rather
+/// than a guessed icon.
+class _TaglinePill extends StatelessWidget {
+  const _TaglinePill(this.tagline);
 
   /// Four shorter than the 32 it was drawn at, which is part of how the card
   /// lost a fifth of its height without the face losing any of its size.
   static const double height = 23;
 
-  final TravelStyle style;
+  final String tagline;
 
   /// The styles that ship with artwork. `adventure` has a label but no file,
   /// so a pill for it draws its text alone rather than throwing at the asset
@@ -191,8 +206,10 @@ class _StylePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = styleLabel(style);
-    if (label == null) return const SizedBox.shrink();
+    // The API writes the tagline the way it reads — "สายคาเฟ่". The style
+    // table is keyed on the bare label, so the prefix comes off before the
+    // lookup, and the words themselves are printed untouched.
+    final style = styleByLabel[tagline.replaceFirst(RegExp(r'^สาย'), '')];
 
     return Container(
       height: height,
@@ -204,7 +221,7 @@ class _StylePill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_drawn.contains(style)) ...[
+          if (style != null && _drawn.contains(style)) ...[
             SvgPicture.asset(
               'assets/icons/styles/${style.wire}.svg',
               width: 15,
@@ -218,7 +235,7 @@ class _StylePill extends StatelessWidget {
           ],
           Flexible(
             child: Text(
-              'สาย$label',
+              tagline,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

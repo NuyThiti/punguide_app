@@ -149,7 +149,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   /// The empty-field face: recent queries, destinations, trending trips.
   Widget _buildBrowse() {
     final recents = ref.watch(recentSearchesProvider);
-    final destinations = ref.watch(topDestinationsProvider);
+    // Search has no tab of its own, so it asks for the whole catalogue's
+    // ranking rather than whichever cut Home happens to be showing.
+    final destinations = ref
+            .watch(popularDestinationsProvider(TripCategory.all))
+            .valueOrNull ??
+        const <PopularDestination>[];
     final trending = ref.watch(trendingTripsProvider);
 
     return ListView(
@@ -198,7 +203,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 final destination = destinations[index];
                 return DestinationCard(
                   destination: destination,
-                  onTap: () => _applyQuery(destination.name),
+                  onTap: () => _applyQuery(destination.destination),
                 );
               },
             ),

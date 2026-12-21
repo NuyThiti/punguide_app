@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../shared/widgets/cover_image.dart';
-import '../../domain/destination.dart';
+import '../../../../core/api/pluno_api.dart';
 
 class DestinationCard extends StatelessWidget {
   const DestinationCard({
@@ -10,7 +10,7 @@ class DestinationCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final Destination destination;
+  final PopularDestination destination;
   final VoidCallback onTap;
 
   /// A wide, shallow plate — the rail reads as a row of places, not a row of
@@ -33,7 +33,11 @@ class DestinationCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (destination.coverImage case final image?)
+              // `large` rather than the thumbnail the API suggests: this
+              // plate is 154pt wide, which is 462px on a 3x phone, and a
+              // thumbnail blurs at that size.
+              if (destination.coverImage?.urls.large case final image?
+                  when image.isNotEmpty)
                 CoverImage(source: image, fit: BoxFit.cover)
               else
                 const ColoredBox(color: Color(0xFFE6E2DC)),
@@ -55,7 +59,7 @@ class DestinationCard extends StatelessWidget {
                 child: Align(
                   alignment: Alignment.bottomLeft,
                   child: Text(
-                    destination.name,
+                    destination.destination,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(

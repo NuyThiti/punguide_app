@@ -3,6 +3,7 @@ import '../../network/api_headers.dart';
 import '../models/budget.dart';
 import '../models/destination_place.dart';
 import '../models/enums.dart';
+import '../models/home_rails.dart';
 import '../models/json.dart';
 import '../models/plan_generation.dart';
 import '../models/post_assistant.dart';
@@ -217,6 +218,52 @@ class TripsApi {
     );
     return TripListItem.listFrom(body);
   }
+
+  /// The places Home's จุดหมายยอดนิยม rail ranks, under one tab.
+  ///
+  /// Needs no sign-in. Sending the token anyway is worth it: the server then
+  /// leaves out anyone the viewer has blocked, so the rail agrees with the
+  /// wall underneath it.
+  ///
+  /// [limit] is 1–50 at the server; anything outside that is a 400, so it is
+  /// clamped here rather than sent and refused.
+  Future<List<PopularDestination>> popularDestinations({
+    TripCategory category = TripCategory.all,
+    int limit = 10,
+  }) async {
+    final body = await _client.get<List<dynamic>>(
+      '/trips/popular-destinations',
+      query: <String, dynamic>{
+        'category': category.query,
+        'limit': _railLimit(limit),
+      },
+    );
+    return PopularDestination.listFrom(body);
+  }
+
+  /// The creators Home's ครีเอเตอร์ rail ranks, under one tab.
+  ///
+  /// Real people and AI Influencers in one ranking — `isAiCreator` on each
+  /// row is what tells them apart. Replaces `GET /ai-influencers` for Home,
+  /// which cannot answer per tab.
+  Future<List<TopCreator>> topCreators({
+    TripCategory category = TripCategory.all,
+    int limit = 10,
+  }) async {
+    final body = await _client.get<List<dynamic>>(
+      '/trips/top-creators',
+      query: <String, dynamic>{
+        'category': category.query,
+        'limit': _railLimit(limit),
+      },
+    );
+    return TopCreator.listFrom(body);
+  }
+
+  /// The window both rails accept. Outside it the server answers 400, and a
+  /// rail that 400s is a rail that shows nothing — clamping is the kinder
+  /// reading of a caller's bad number.
+  static int _railLimit(int limit) => limit.clamp(1, 50);
 
   /// Every trip the signed-in traveller owns, at any visibility, newest
   /// first — drafts included.

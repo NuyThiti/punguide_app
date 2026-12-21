@@ -7,9 +7,7 @@ import '../../../../shared/models/feed_rows.dart';
 import '../../../paigun/domain/nearby_trip.dart';
 import '../../../paigun/presentation/providers/paigun_providers.dart';
 import '../../../safety/presentation/providers/safety_providers.dart';
-import '../../../create_trip/domain/plan_labels.dart';
-import '../../domain/creator.dart';
-import '../../domain/destination.dart';
+import '../widgets/pun_guide_tabs.dart';
 
 /// The public trip feed behind "Top PunGuide", plus the save toggle.
 ///
@@ -105,138 +103,111 @@ final visibleHomeFeedProvider = Provider<AsyncValue<List<TripListItem>>>((ref) {
   return ref.watch(homeFeedProvider).whenData(filter.visibleTrips);
 });
 
-/// "Top Destination" derived from the feed — the API has no destinations
-/// endpoint, so the rail is the places people actually planned trips to,
-/// most-planned first.
-final topDestinationsProvider = Provider<List<Destination>>((ref) {
-  final trips = ref.watch(visibleHomeFeedProvider).valueOrNull;
-  if (trips == null || trips.isEmpty) return const <Destination>[];
+/// Which tab of Home is up.
+///
+/// Held here rather than in [HomeScreen]'s own state because the whole page
+/// answers to it: the wall and the two rails above it are three separate
+/// requests that must all carry the same `category`, or the headings would
+/// describe a different feed from the cards under them.
+final homeTabProvider = StateProvider<PunGuideTab>((ref) => PunGuideTab.all);
 
-  final groups = <String, _DestinationGroup>{};
-  for (final trip in trips) {
-    final label = _labelFor(trip);
-    if (label.isEmpty) continue;
-    final group = groups.putIfAbsent(
-      label.toLowerCase(),
-      () => _DestinationGroup(label),
-    );
-    group.count++;
-    group.coverImage ??= trip.coverImage?.urls.large;
-  }
+/// The tab as the API spells it — the one value all three requests carry.
+final homeCategoryProvider = Provider<TripCategory>(
+  (ref) => ref.watch(homeTabProvider).category,
+);
 
-  final ordered = groups.values.toList()
-    ..sort((a, b) {
-      final byCount = b.count.compareTo(a.count);
-      return byCount != 0 ? byCount : a.label.compareTo(b.label);
-    });
-
-  return ordered
-      .take(8)
-      .map((g) => Destination(
-            id: g.label.toLowerCase(),
-            name: g.label,
-            coverImage: g.coverImage,
-          ))
-      .toList(growable: false);
+/// The ปันไกด์ยอดนิยม wall under one tab: `GET /trips?category=…&sort=popular`.
+///
+/// Filtered and ranked by the server rather than by [PunGuideTab.matches]
+/// over a cached page, so the wall agrees with the two rails above it — all
+/// three ask the same question of the same catalogue.
+///
+/// No `limit`: the wall is the page's main surface and scrolls, so the ten
+/// the rails take would cut it short. `sort: popular` is what the heading
+/// has always claimed and the server can now deliver.
+///
+/// Deliberately separate from [homeFeedProvider], which stays the whole
+/// unfiltered feed: search, a profile's wall and the destination picker all
+/// read that one, and none of them wants Home's tab applied to it.
+final homeWallProvider =
+    FutureProvider.family<List<TripListItem>, TripCategory>(
+        (ref, category) async {
+  final api = await ref.watch(plunoApiProvider.future);
+  // Signing in or out changes `isSaved` and `isLiked` on every row.
+  ref.watch(authSessionProvider);
+  final rows = withoutClips(await api.trips.feed(
+    TripFeedQuery(category: category, sort: FeedSort.popular),
+  ));
+  final filter = ref.watch(contentFilterProvider);
+  final saved = ref.watch(paigunSavedProvider);
+  return [
+    for (final row in filter.visibleTrips(rows))
+      switch (saved[row.id]) {
+        final flag? when flag != row.isSaved => row.withSaved(flag),
+        _ => row,
+      },
+  ];
 });
 
-/// Prefer the country the backend resolved; otherwise the tail of the free
-/// text destination, which is written "city, country".
-String _labelFor(TripListItem trip) {
-  final country = trip.destinationPlace?.country?.trim();
-  if (country != null && country.isNotEmpty) return country;
+/// The wall for the tab that is up.
+final homeTabWallProvider = Provider<AsyncValue<List<TripListItem>>>(
+  (ref) => ref.watch(homeWallProvider(ref.watch(homeCategoryProvider))),
+);
 
-  final parts = trip.destination
-      .split(',')
-      .map((part) => part.trim())
-      .where((part) => part.isNotEmpty)
-      .toList();
-  return parts.isEmpty ? trip.destination.trim() : parts.last;
-}
+/// จุดหมายยอดนิยม under one tab, straight from
+/// `GET /trips/popular-destinations`.
+///
+/// Was derived by counting destinations in the one cached feed page, which
+/// ranked a place by how often it appeared rather than by how much anyone
+/// liked it, and could only see what that page happened to hold. The server
+/// ranks the whole catalogue by `likeCount + saveCount + remixCount`.
+final popularDestinationsProvider =
+    FutureProvider.family<List<PopularDestination>, TripCategory>(
+        (ref, category) async {
+  // Signed in, the server leaves out anyone the viewer has blocked.
+  ref.watch(authSessionProvider);
+  final api = await ref.watch(plunoApiProvider.future);
+  return api.trips.popularDestinations(category: category);
+});
 
-class _DestinationGroup {
-  _DestinationGroup(this.label);
+/// The destinations rail for the tab that is up.
+final homeDestinationsProvider = Provider<AsyncValue<List<PopularDestination>>>(
+  (ref) => ref.watch(popularDestinationsProvider(ref.watch(homeCategoryProvider))),
+);
 
-  final String label;
-  int count = 0;
-  String? coverImage;
-}
+/// ครีเอเตอร์ยอดนิยม / Ai ครีเอเตอร์ under one tab, from
+/// `GET /trips/top-creators`.
+///
+/// Real people and AI Influencers in one ranking: `isAiCreator` on the row is
+/// what puts the sparkle on an avatar, and `tagline` the chip under the name.
+/// `GET /ai-influencers` still exists but cannot answer per tab, so Home no
+/// longer uses it.
+final topCreatorsProvider =
+    FutureProvider.family<List<TopCreator>, TripCategory>(
+        (ref, category) async {
+  ref.watch(authSessionProvider);
+  final api = await ref.watch(plunoApiProvider.future);
+  return api.trips.topCreators(category: category);
+});
 
-/// Home's rows wearing the Top PunGuide badge, and whatever the traveller has
-/// bookmarked since they were fetched.
+/// The creators rail for the tab that is up.
+final homeCreatorsProvider = Provider<AsyncValue<List<TopCreator>>>(
+  (ref) => ref.watch(topCreatorsProvider(ref.watch(homeCategoryProvider))),
+);
+
+/// The wall's rows wearing the Top PunGuide badge, and whatever the traveller
+/// has bookmarked since they were fetched.
+///
+/// Built from [homeTabWallProvider] rather than the unfiltered feed: the wall
+/// is its own request now, and a decoration keyed off some other list would
+/// simply miss every row that list did not happen to hold.
 ///
 /// No distance comes out of this: Home asks for the feed without coordinates,
 /// so `distanceKm` is null on every row and the card leaves the chip off. The
 /// ไปกัน board builds its own rows, with the measurement.
-///
-/// Deliberately built from Home's own unfiltered feed rather than from a wall
-/// of the board: a filter the traveller set over on ไปกัน must not quietly
-/// re-label Home.
 final homeBoardRowsProvider = Provider<AsyncValue<List<NearbyTrip>>>((ref) {
   final saved = ref.watch(paigunSavedProvider);
   return ref
-      .watch(visibleHomeFeedProvider)
+      .watch(homeTabWallProvider)
       .whenData((trips) => decorateTrips(trips, saved: saved));
 });
-
-/// "Ai ครีเอเตอร์" derived from the feed, the way [topDestinationsProvider]
-/// is: no creators endpoint exists, so the rail is whoever the wall is made
-/// of, busiest first.
-///
-/// What the mock calls an Ai creator the API has no column for — there is no
-/// flag on an account saying a post was written with the assistant. These are
-/// the real people behind the rows, which is the closest thing the wire can
-/// answer with today.
-final topCreatorsProvider = Provider<List<Creator>>((ref) {
-  final trips = ref.watch(visibleHomeFeedProvider).valueOrNull;
-  if (trips == null || trips.isEmpty) return const <Creator>[];
-
-  final groups = <String, _CreatorGroup>{};
-  for (final trip in trips) {
-    final creator = trip.creator;
-    if (creator == null) continue;
-    final group = groups.putIfAbsent(
-      creator.id,
-      () => _CreatorGroup(creator),
-    );
-    group.count++;
-    group.coverImage ??= trip.coverImage?.urls.large;
-    for (final tag in trip.tags) {
-      final style = styleByLabel[tag];
-      if (style != null) group.styles[style] = (group.styles[style] ?? 0) + 1;
-    }
-  }
-
-  final ordered = groups.values.toList()
-    ..sort((a, b) {
-      final byCount = b.count.compareTo(a.count);
-      return byCount != 0 ? byCount : a.creator.name.compareTo(b.creator.name);
-    });
-
-  return ordered
-      .take(8)
-      .map((g) => Creator(
-            id: g.creator.id,
-            name: g.creator.name,
-            avatarUrl: g.creator.avatarUrl,
-            coverImage: g.coverImage,
-            style: g.topStyle,
-          ))
-      .toList(growable: false);
-});
-
-class _CreatorGroup {
-  _CreatorGroup(this.creator);
-
-  final TripCreator creator;
-  int count = 0;
-  String? coverImage;
-  final Map<TravelStyle, int> styles = <TravelStyle, int>{};
-
-  /// Their most-used style tag, or null when they have tagged nothing the app
-  /// has a name for.
-  TravelStyle? get topStyle {
-    if (styles.isEmpty) return null;
-    return styles.entries.reduce((a, b) => b.value > a.value ? b : a).key;
-  }
-}

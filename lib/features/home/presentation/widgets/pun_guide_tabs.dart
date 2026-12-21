@@ -37,6 +37,22 @@ enum PunGuideTab {
   /// Null on the tabs the design leaves as words alone.
   final String? icon;
 
+  /// How the API spells this tab: the `category` all three of Home's
+  /// requests carry.
+  ///
+  /// **The server's Ai ทริป is narrower than [matches] was.** `ai_trip` is
+  /// `planMode: ai` and nothing else — a person who used the wizard. A plan
+  /// an AI Influencer wrote is `isAiGenerated`, a different question, and it
+  /// sits under [planTrip] with every other plan. [matches] counted both,
+  /// which is why the two now disagree; the server's reading is the one on
+  /// screen, because the server is what builds all three sections.
+  TripCategory get category => switch (this) {
+        PunGuideTab.all => TripCategory.all,
+        PunGuideTab.planTrip => TripCategory.trip,
+        PunGuideTab.aiPlanTrip => TripCategory.aiTrip,
+        PunGuideTab.guideBook => TripCategory.guidebook,
+      };
+
   /// Whether this tab shows [trip].
   ///
   /// The two plan tabs are deliberately exclusive and together cover every
