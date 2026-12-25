@@ -4,18 +4,17 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/api/api_providers.dart';
 import '../../../core/api/pluno_api.dart';
-import '../../../core/config/feature_flags.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/extensions/currency_extensions.dart';
 import '../../../shared/formatting/moderation_text.dart';
 import '../../../shared/widgets/cover_image.dart';
-import '../../../shared/widgets/glass_circle_button.dart';
 import '../../../shared/widgets/full_image_viewer.dart';
 import '../../trips/presentation/itinerary_display.dart';
 import '../../trips/presentation/providers/trip_providers.dart';
@@ -60,14 +59,11 @@ const primaryColor = AppColors.brandPurple;
 /// The panel behind a collapsible section.
 const _panel = Color(0xFFF3F6F3);
 
-/// The จัดแผน reference is warm: a cream band heads each section, a paler
-/// cream holds its body, and cards sit on it with a tan edge.
-const _sectionHead = Color.fromARGB(255, 254, 254, 254);
-const _sectionBody = Color.fromARGB(255, 254, 254, 254);
+/// The faint edge on the ออกเดินทาง cards.
 const _cardEdge = Color.fromARGB(255, 253, 253, 253);
 
-/// Editing a plan: the trip's facts on a cover hero, then the itinerary the
-/// traveller fills in day by day.
+/// Editing a plan: a dark header with the trip's facts, then the itinerary
+/// the traveller fills in day by day.
 class EditTripScreen extends ConsumerStatefulWidget {
   const EditTripScreen({super.key, required this.tripId});
 
@@ -77,8 +73,21 @@ class EditTripScreen extends ConsumerStatefulWidget {
   ConsumerState<EditTripScreen> createState() => _EditTripScreenState();
 }
 
+/// The editor's four views, in the tab pill's order.
+const _tabLodging = 0;
+const _tabPlan = 1;
+const _tabOnTrip = 2;
+const _tabBudget = 3;
+
+/// Behind the tab pill and the header's rounded corners.
+const _backdrop = Color(0xFFF6F5F1);
+
 class _EditTripScreenState extends ConsumerState<EditTripScreen> {
-  int _tab = 0;
+  /// Opens on จัดแผน, the view the editor is for.
+  int _tab = _tabPlan;
+
+  /// The ✕ on "ยังไม่รู้จะไปไหน?" — gone for the rest of this visit.
+  bool _exploreDismissed = false;
 
   /// Which day the ทริปของฉัน tab is showing. Clamped on read, so a trip that
   /// loses a day does not leave the picker pointing past the end.
@@ -90,8 +99,6 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
   /// The FAB hides and shows the map. Folding it away gives the day's stops
   /// the whole screen, which is the point of the button.
   bool _mapOpen = true;
-  bool _lodgingOpen = false;
-  bool _scheduleOpen = true;
 
   @override
   Widget build(BuildContext context) {
@@ -99,8 +106,8 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
 
     return Scaffold(
       backgroundColor: Colors.white,
-      // The map shortcut belongs to ทริปของฉัน, and only once the trip loaded.
-      floatingActionButton: _tab == 1 && trip.hasValue
+      // The map shortcut belongs to ออกเดินทาง, and only once the trip loaded.
+      floatingActionButton: _tab == _tabOnTrip && trip.hasValue
           ? FloatingActionButton(
               onPressed: _toggleMap,
               backgroundColor: AppColors.brandOrange,
@@ -120,27 +127,11 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
     );
   }
 
-  /// 0 while the nav bar still sits over the hero, 1 once the hero has gone
-  /// by and the bar has to stand on the page's own background.
-  final _navT = ValueNotifier<double>(0);
-  final _heroKey = GlobalKey();
-
   @override
   void dispose() {
-    _navT.dispose();
     _autoScroll?.cancel();
     _scroll.dispose();
     super.dispose();
-  }
-
-  bool _onScroll(ScrollNotification notification) {
-    final box = _heroKey.currentContext?.findRenderObject() as RenderBox?;
-    final heroHeight = box?.size.height ?? 320;
-    // Start turning solid as the hero's last 60px pass under the bar.
-    final start = (heroHeight - 60).clamp(0.0, double.infinity);
-    final t = ((notification.metrics.pixels - start) / 60).clamp(0.0, 1.0);
-    if ((_navT.value - t).abs() > 0.01) _navT.value = t;
-    return false;
   }
 
   Widget _body(ApiTrip trip) {
@@ -168,6 +159,8 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
     _menuCovers = covers;
     _menuCover = heroCover;
 
+    _menuVisibility = _visibility ?? trip.visibility;
+
     final topInset = MediaQuery.paddingOf(context).top;
 
     return _StopPhotos(
@@ -176,78 +169,70 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
         for (final entry in stopMedia.entries)
           entry.key: [for (final image in entry.value) image.urls.large],
       },
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _onScroll,
-        child: CustomScrollView(
-          controller: _scroll,
-          physics: const BouncingScrollPhysics(),
-          slivers: [
-            // Pinned first, so the tabs below stack under it rather than over it.
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _StickyBar(
-                extent: topInset + 60,
-                builder: (context) => ValueListenableBuilder<double>(
-                  valueListenable: _navT,
-                  builder: (context, t, _) => _StickyNavBar(
-                    // Only จัดแผน has a hero; elsewhere the bar is never over one.
-                    t: _tab == 0 ? t : 1,
-                    topInset: topInset,
-                    onMenu: _openScheduleMenu,
-                    onBack: _back,
+      child: CustomScrollView(
+        controller: _scroll,
+        physics: const BouncingScrollPhysics(),
+        slivers: [
+          // Pinned first, so the tabs below stack under it rather than over it.
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _StickyBar(
+              extent: topInset + _PlanHeader.height,
+              builder: (context) => _PlanHeader(
+                plan: plan,
+                styles: trip.brief?.styles ?? const <TravelStyle>[],
+                topInset: topInset,
+                savingCover: _savingCover,
+                onBack: _back,
+                onMenu: _openScheduleMenu,
+              ),
+            ),
+          ),
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _StickyBar(
+              extent: 84,
+              builder: (context) => Container(
+                color: _backdrop,
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                child: _PlanTabs(
+                  selectedIndex: _tab,
+                  onChanged: (index) => setState(() => _tab = index),
+                ),
+              ),
+            ),
+          ),
+          SliverPadding(
+            // The map FAB floats over the bottom of the list on ออกเดินทาง,
+            // so the last card needs room to clear it. จัดแผน runs nearly
+            // edge to edge, as the reference does.
+            padding: EdgeInsets.fromLTRB(
+              _tab == _tabPlan ? 10 : 20,
+              _tab == _tabPlan ? 10 : 4,
+              _tab == _tabPlan ? 10 : 20,
+              _tab == _tabOnTrip ? 96 : 40,
+            ),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                if (_tab == _tabLodging)
+                  ..._lodgingTab(lodging)
+                else if (_tab == _tabPlan)
+                  ..._planTab(plan)
+                else if (_tab == _tabOnTrip)
+                  ..._myTripTab(plan)
+                else if (_tab == _tabBudget)
+                  PlanBudgetTab(
+                    tripId: widget.tripId,
+                    groupSize: trip.customer?.groupSize ?? 1,
+                    days: _budgetDays(plan),
+                    onShare: () => _todo('แชร์สรุปงบยังไม่เปิดใช้งาน'),
+                    onEditBudget: () => _editBudgetLimit(trip),
+                    onAddExpense: () => _addExpense(plan, trip),
                   ),
-                ),
-              ),
+              ]),
             ),
-            // ทริปของฉัน and สรุปงบ open straight onto their own content.
-            if (_tab == 0)
-              SliverToBoxAdapter(
-                child: _PlanHero(
-                  key: _heroKey,
-                  plan: plan,
-                  coverImage: heroCover,
-                  lodgingCount: lodging.length,
-                  savingCover: _savingCover,
-                ),
-              ),
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _StickyBar(
-                extent: 90,
-                builder: (context) => Container(
-                  color: AppColors.softScreen,
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
-                  child: _PlanTabs(
-                    selectedIndex: _tab,
-                    onChanged: (index) => setState(() => _tab = index),
-                  ),
-                ),
-              ),
-            ),
-            SliverPadding(
-              // The map FAB floats over the bottom of the list on ทริปของฉัน, so
-              // the last card needs room to clear it.
-              padding: EdgeInsets.fromLTRB(20, 0, 20, _tab == 1 ? 96 : 40),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  if (_tab == 0)
-                    ..._planTab(plan, lodging, trip.visibility)
-                  else if (_tab == 1)
-                    ..._myTripTab(plan)
-                  else
-                    PlanBudgetTab(
-                      tripId: widget.tripId,
-                      groupSize: trip.customer?.groupSize ?? 1,
-                      days: _budgetDays(plan),
-                      onShare: () => _todo('แชร์สรุปงบยังไม่เปิดใช้งาน'),
-                      onEditBudget: () => _editBudgetLimit(trip),
-                      onAddExpense: () => _addExpense(plan, trip),
-                    ),
-                ]),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -305,78 +290,36 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
     ];
   }
 
-  /// The จัดแผน tab: the plan's own heading, the lodging panel and the day
-  /// schedule. The other three tabs have no design yet.
-  List<Widget> _planTab(
-    _PlanView plan,
-    List<BudgetItem> lodging,
-    TripVisibility visibility,
-  ) {
-    final audience = PostAudience.fromVisibility(_visibility ?? visibility);
+  /// The ที่พัก tab: the stays the budget lists.
+  List<Widget> _lodgingTab(List<BudgetItem> lodging) => [
+        _LodgingList(items: lodging),
+      ];
+
+  /// The จัดแผน tab: a day picker, เพิ่มสถานที่, the explore nudge and the
+  /// chosen day's stops with the legs between them.
+  List<Widget> _planTab(_PlanView plan) {
     return [
-      // Who can see the plan, sharing it, and adding to it: one row, as the
-      // reference sets them. Remix lives in the ตารางแผน ⋮ menu.
-      _SectionHeading(
-        leading: PostAudienceChip(
-          audience: audience,
-          onTap: () => _pickVisibility(audience),
-        ),
-        onShare: () => _todo('แชร์แผนยังไม่เปิดใช้งาน'),
-        action: _PillButton(
-          key: addPlaceButtonKey,
-          label: 'เพิ่มสถานที่',
-          icon: Icons.add,
-          color: AppColors.brandOrange,
-          onTap: () => _addPlaceManually(plan, _dayAt(plan)),
-        ),
-      ),
-      const SizedBox(height: 10),
-      // Only when there is something to show: an empty panel that opens onto
-      // "no accommodation yet" is a tap that leads nowhere. It appears once
-      // the budget read (where accommodations come from) has some.
-      if (lodging.isNotEmpty) ...[
-        _CollapsibleSection(
-          title: 'ที่พักของคุณ',
-          expanded: _lodgingOpen,
-          onToggle: () => setState(() => _lodgingOpen = !_lodgingOpen),
-          child: _LodgingList(items: lodging),
-        ),
-        const SizedBox(height: 10),
-      ],
-      _CollapsibleSection(
-        title: 'ตารางแผน',
-        expanded: _scheduleOpen,
-        onToggle: () => setState(() => _scheduleOpen = !_scheduleOpen),
-        actions: [
-          // _MiniIconButton(
-          //   icon: Icons.tune,
-          //   tooltip: 'จัดเรียงวัน',
-          //   onTap: () => _todo('จัดเรียงวันยังไม่เปิดใช้งาน'),
-          // ),
-          // _MiniIconButton(
-          //   icon: Icons.more_vert,
-          //   tooltip: 'ตัวเลือกเพิ่มเติม',
-          //   onTap: _openScheduleMenu,
-          // ),
-        ],
-        child: _ScheduleList(
-          notice: _timeOrderNotice(plan),
-          days: plan.days,
-          selectedIndex: _dayIndex(plan),
-          onSelectDay: (i) => setState(() => _selectedDay = i),
-          onAddDay: () => _todo('เพิ่มวันยังไม่เปิดใช้งาน'),
-          callbacks: _ScheduleCallbacks(
-            onExplore: () => _explore(plan),
-            onEditLeg: _editLeg,
-            onEditStop: (stop) => _editStop(plan, stop),
-            onDeleteStop: _deleteStop,
-            onMoveStop: _moveStop,
-            onDragAt: _onDragAt,
-            onRetryLegs: _retryLegs,
-            retryingLegs: _retryingLegs,
-            onRecommendLeg: _recommendLeg,
-            recommendingLegId: _recommendingLegId,
-          ),
+      _ScheduleList(
+        notice: _timeOrderNotice(plan),
+        days: plan.days,
+        selectedIndex: _dayIndex(plan),
+        onSelectDay: (i) => setState(() => _selectedDay = i),
+        onAddDay: () => _todo('เพิ่มวันยังไม่เปิดใช้งาน'),
+        onAddPlace: () => _addPlaceManually(plan, _dayAt(plan)),
+        onCloseExplore: _exploreDismissed
+            ? null
+            : () => setState(() => _exploreDismissed = true),
+        callbacks: _ScheduleCallbacks(
+          onExplore: () => _explore(plan),
+          onEditLeg: _editLeg,
+          onEditStop: (stop) => _editStop(plan, stop),
+          onDeleteStop: _deleteStop,
+          onMoveStop: _moveStop,
+          onDragAt: _onDragAt,
+          onRetryLegs: _retryLegs,
+          retryingLegs: _retryingLegs,
+          onRecommendLeg: _recommendLeg,
+          recommendingLegId: _recommendingLegId,
         ),
       ),
     ];
@@ -407,11 +350,32 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
       // A new mode is saved the moment it is picked, so the plan behind the
       // sheet catches up while it is still open.
       onSegmentChanged: (_) => ref.invalidate(apiTripProvider(widget.tripId)),
+      onCreateSegment: day.id.isEmpty ? null : () => _measureLeg(day, to),
     );
     if (!saved || !mounted) return;
     ref.invalidate(apiTripProvider(widget.tripId));
     // The leg's cost lands in สรุปงบ under ค่าเดินทาง.
     ref.invalidate(planBudgetProvider(widget.tripId));
+  }
+
+  /// Has the server route a leg that has none yet. There is no call that
+  /// makes one leg; re-saving the day's order does, since the server then
+  /// builds every leg the day is missing. Null when [to] still has none.
+  Future<TravelSegment?> _measureLeg(_PlanDay day, Activity to) async {
+    try {
+      final api = await ref.read(plunoApiProvider.future);
+      await api.itinerary.reorderItems(
+        day.id,
+        [for (final stop in day.stops) stop.id],
+      );
+      final legs = await api.itinerary.travelSegments(day.id);
+      for (final leg in legs) {
+        if (leg.toPlaceId == to.id) return leg;
+      }
+    } catch (error) {
+      debugPrint('Measuring the leg into ${to.id} failed: $error');
+    }
+    return null;
   }
 
   /// The pencil on a stop: the same form that adds one, filled in.
@@ -498,11 +462,13 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
   /// The trip, cover photos and cover as last built — the menu opens from
   /// the top bar, outside the build that has them.
   ApiTrip? _menuTrip;
+  TripVisibility? _menuVisibility;
   List<CoverCandidate> _menuCovers = const <CoverCandidate>[];
   String? _menuCover;
 
   void _openScheduleMenu() {
     final trip = _menuTrip;
+    final visibility = _menuVisibility;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.white,
@@ -514,6 +480,29 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (visibility != null)
+              Builder(builder: (_) {
+                final audience = PostAudience.fromVisibility(visibility);
+                return ListTile(
+                  key: planVisibilityButtonKey,
+                  leading: Icon(audience.icon, color: primaryColor),
+                  title: const Text(
+                    'ใครเห็นแผนนี้',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  trailing: Text(
+                    audience.label,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _pickVisibility(audience);
+                  },
+                );
+              }),
             if (trip != null) ...[
               ListTile(
                 key: editIdentityButtonKey,
@@ -1431,110 +1420,6 @@ class _ErrorBody extends StatelessWidget {
   }
 }
 
-/// The cover card: nav row, trip name, dates, brief chips and the four counts.
-class _PlanHero extends StatelessWidget {
-  const _PlanHero({
-    super.key,
-    required this.plan,
-    required this.coverImage,
-    required this.lodgingCount,
-    this.savingCover = false,
-  });
-
-  final _PlanView plan;
-
-  /// The trip's cover, or the photo standing in for it.
-  final String coverImage;
-  final int lodgingCount;
-
-  final bool savingCover;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: CoverImage(source: coverImage, fit: BoxFit.cover),
-          ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.62),
-                    Colors.black.withValues(alpha: 0.52),
-                    Colors.black.withValues(alpha: 0.80),
-                  ],
-                  stops: const [0, 0.42, 1],
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            // Spacing and type are trimmed so the hero is a fifth shorter than
-            // it was, with the same pieces in the same order.
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        plan.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          height: 1.12,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                    // The cover is changed from the menu now; this only says
-                    // a new one is on its way.
-                    if (savingCover) ...[
-                      const SizedBox(width: 8),
-                      const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                _HeroDateRow(plan: plan),
-                const SizedBox(height: 10),
-                if (plan.chips.isNotEmpty) ...[
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final chip in plan.chips) _HeroChip(label: chip),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                _HeroStats(plan: plan, lodgingCount: lodgingCount),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// เปลี่ยนรูปปก and แก้ไขข้อมูลทริป in the top bar's menu.
 const changeCoverButtonKey = Key('change-cover-button');
 const editIdentityButtonKey = Key('edit-identity-button');
@@ -1566,241 +1451,249 @@ class _StickyBar extends SliverPersistentHeaderDelegate {
       old.extent != extent || old.builder != builder;
 }
 
-/// The nav row on its own bar. It starts as the hero's dark top — the same
-/// wash the gradient opens with — and turns into the page background once the
-/// hero has scrolled by, taking its contents from white to ink with it.
-class _StickyNavBar extends StatelessWidget {
-  const _StickyNavBar({
-    required this.t,
+/// The ⋮ on the editor's header.
+const planMenuButtonKey = Key('plan-menu-button');
+
+/// ใครเห็นแผนนี้ in that menu.
+const planVisibilityButtonKey = Key('plan-visibility-button');
+
+/// The editor's dark header: back, the destination over its dates and
+/// length, the trip's styles as small marks, and the plan's menu.
+class _PlanHeader extends StatelessWidget {
+  const _PlanHeader({
+    required this.plan,
+    required this.styles,
     required this.topInset,
     required this.onBack,
     required this.onMenu,
+    this.savingCover = false,
   });
 
-  final double t;
+  /// Below the status bar.
+  static const height = 108.0;
+
+  final _PlanView plan;
+  final List<TravelStyle> styles;
   final double topInset;
   final VoidCallback onBack;
   final VoidCallback onMenu;
 
+  /// A new cover is on its way up; the cover itself is not shown here.
+  final bool savingCover;
+
   @override
   Widget build(BuildContext context) {
+    final title =
+        plan.destination.trim().isEmpty ? plan.title : plan.destination;
+    final shown = styles.take(2).toList();
+    const factStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+    );
+    final facts = [
+      plan.shortDateLine,
+      if (plan.durationLine.isNotEmpty) plan.durationLine,
+    ].join(' • ');
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      // The bar covers the status bar, so the clock has to flip with it —
-      // white over the hero's dark wash, ink once the bar turns pale.
-      value: t < 0.5 ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      child: Container(
-        padding: EdgeInsets.fromLTRB(16, topInset + 10, 16, 10),
-        decoration: BoxDecoration(
-          color: Color.lerp(
-            Colors.black.withValues(alpha: 0.62),
-            AppColors.softScreen,
-            t,
-          ),
-          border: Border(
-            bottom: BorderSide(
-              color: AppColors.line.withValues(alpha: t),
+      value: SystemUiOverlayStyle.light,
+      child: ColoredBox(
+        color: _backdrop,
+        child: Container(
+          padding: EdgeInsets.fromLTRB(16, topInset + 10, 16, 18),
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF6A6A6A), Colors.black],
+              stops: [0, 0.55],
             ),
           ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _HeaderButton(
+                icon: Icons.arrow_back_ios_new,
+                iconColor: AppColors.foreground,
+                tooltip: 'ย้อนกลับ',
+                onTap: onBack,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              height: 1.3,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        if (savingCover) ...[
+                          const SizedBox(width: 8),
+                          const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    // Shrinks rather than cuts off on a narrow phone: the
+                    // dates are the one line here that must read whole.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 26,
+                            height: 26,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF2B2B2B),
+                              shape: BoxShape.circle,
+                            ),
+                            child: SvgPicture.asset(
+                              'assets/icons/plan_calendar.svg',
+                              width: 12,
+                              height: 14,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            shown.isEmpty ? facts : '$facts •',
+                            maxLines: 1,
+                            style: factStyle,
+                          ),
+                          for (final style in shown) ...[
+                            const SizedBox(width: 6),
+                            _StyleMark(style: style),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              _HeaderButton(
+                key: planMenuButtonKey,
+                icon: Icons.more_vert,
+                iconColor: primaryColor,
+                tooltip: 'เมนู',
+                onTap: onMenu,
+              ),
+            ],
+          ),
         ),
-        child: _HeroNavRow(t: t, onBack: onBack, onMenu: onMenu),
       ),
     );
   }
 }
 
-class _HeroNavRow extends StatelessWidget {
-  const _HeroNavRow({
-    required this.t,
-    required this.onBack,
-    required this.onMenu,
+/// The header's round grey buttons.
+class _HeaderButton extends StatelessWidget {
+  const _HeaderButton({
+    super.key,
+    required this.icon,
+    required this.iconColor,
+    required this.tooltip,
+    required this.onTap,
   });
 
-  /// 0 over the hero, 1 over the page background.
-  final double t;
-  final VoidCallback onBack;
-
-  /// The plan's own menu: Remix, แก้ไขรายละเอียดทริป and the rest.
-  final VoidCallback onMenu;
+  final IconData icon;
+  final Color iconColor;
+  final String tooltip;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    // The plan page's glass buttons, so the two faces of a trip share a bar.
-    return Row(
-      children: [
-        GlassCircleButton(
-          icon: Icons.arrow_back_ios_new,
-          tooltip: 'ย้อนกลับ',
-          onTap: onBack,
-        ),
-        Expanded(
-          child: Text(
-            'สร้างทริป',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Color.lerp(Colors.white, AppColors.foreground, t),
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-            ),
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.75),
+            shape: BoxShape.circle,
           ),
-        ),
-        GlassCircleButton(
-          key: planMenuButtonKey,
-          icon: Icons.menu,
-          iconSize: 18,
-          tooltip: 'เมนู',
-          onTap: onMenu,
-        ),
-      ],
-    );
-  }
-}
-
-/// The hamburger on the editor's top bar.
-const planMenuButtonKey = Key('plan-menu-button');
-
-class _HeroDateRow extends StatelessWidget {
-  const _HeroDateRow({required this.plan});
-
-  final _PlanView plan;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      color: Colors.white.withValues(alpha: 0.92),
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-    );
-    return Row(
-      children: [
-        const Icon(Icons.calendar_today_outlined,
-            size: 14, color: Colors.white),
-        const SizedBox(width: 7),
-        // It shares its line with แก้ไขข้อมูล, so both halves give way.
-        Flexible(
-          child: Text(
-            plan.dateLine,
-            style: style,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (plan.durationLine.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text('•', style: style),
-          ),
-          Flexible(
-            child: Text(
-              plan.durationLine,
-              style: style,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _HeroChip extends StatelessWidget {
-  const _HeroChip({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.42),
-        borderRadius: BorderRadius.circular(99),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+          child: Icon(icon, size: 18, color: iconColor),
         ),
       ),
     );
   }
 }
 
-class _HeroStats extends StatelessWidget {
-  const _HeroStats({required this.plan, required this.lodgingCount});
+/// One of the trip's styles, as a cream disc with its purple mark.
+class _StyleMark extends StatelessWidget {
+  const _StyleMark({required this.style});
 
-  final _PlanView plan;
-  final int lodgingCount;
+  /// The styles with a drawn mark; the rest use the Material icon.
+  static const _drawn = {
+    TravelStyle.beach,
+    TravelStyle.mountain,
+    TravelStyle.nature,
+    TravelStyle.local,
+    TravelStyle.culture,
+    TravelStyle.food,
+    TravelStyle.cafe,
+    TravelStyle.nightlife,
+    TravelStyle.shopping,
+  };
 
-  @override
-  Widget build(BuildContext context) {
-    final tiles = <_StatTile>[
-      _StatTile(value: '${plan.sightCount}', label: 'ที่เที่ยว'),
-      _StatTile(value: '${plan.restaurantCount}', label: 'ร้านอาหาร'),
-      _StatTile(value: '$lodgingCount', label: 'ที่พัก'),
-      _StatTile(value: plan.perDayBudgetLabel, label: 'งบ/วัน'),
-    ];
-    return Row(
-      children: [
-        for (var i = 0; i < tiles.length; i++) ...[
-          if (i > 0) const SizedBox(width: 9),
-          Expanded(child: tiles[i]),
-        ],
-      ],
-    );
-  }
-}
-
-class _StatTile extends StatelessWidget {
-  const _StatTile({required this.value, required this.label});
-
-  final String value;
-  final String label;
+  final TravelStyle style;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.26)),
-      ),
-      child: Column(
-        children: [
-          FittedBox(
-            child: Text(
-              value,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.85),
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+    return Tooltip(
+      message: styleLabel(style) ?? style.wire,
+      child: Container(
+        width: 26,
+        height: 26,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          color: Color(0xFFF7F1E3),
+          shape: BoxShape.circle,
+        ),
+        child: _drawn.contains(style)
+            ? SvgPicture.asset(
+                'assets/icons/styles/${style.wire}.svg',
+                width: 14,
+                height: 14,
+                colorFilter:
+                    const ColorFilter.mode(primaryColor, BlendMode.srcIn),
+              )
+            : Icon(styleIcon(style), size: 14, color: primaryColor),
       ),
     );
   }
 }
 
-/// The plan views, as one segmented pill. สภาพอากาศ is hidden until it has
-/// a design and data behind it.
+/// The editor's views, as one segmented pill.
 class _PlanTabs extends StatelessWidget {
   const _PlanTabs({required this.selectedIndex, required this.onChanged});
 
-  static const labels = ['จัดแผน', 'ทริปของฉัน', 'สรุปงบ'];
+  static const labels = ['ที่พัก', 'จัดแผน', 'ออกเดินทาง', 'สรุปงบ'];
 
   final int selectedIndex;
   final ValueChanged<int> onChanged;
@@ -1810,7 +1703,7 @@ class _PlanTabs extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: const Color(0xFFFBFAF7),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(99),
         boxShadow: [
           BoxShadow(
@@ -1829,11 +1722,12 @@ class _PlanTabs extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
-                  height: 38,
+                  height: 46,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color:
-                        selectedIndex == i ? primaryColor : Colors.transparent,
+                    color: selectedIndex == i
+                        ? const Color(0xFF222222)
+                        : Colors.transparent,
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: FittedBox(
@@ -1842,10 +1736,10 @@ class _PlanTabs extends StatelessWidget {
                       style: TextStyle(
                         color:
                             selectedIndex == i ? Colors.white : AppColors.muted,
-                        fontSize: 14,
+                        fontSize: 15,
                         fontWeight: selectedIndex == i
                             ? FontWeight.w800
-                            : FontWeight.w600,
+                            : FontWeight.w500,
                       ),
                     ),
                   ),
@@ -1853,216 +1747,6 @@ class _PlanTabs extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// A section title with share beside it and one coloured action pill —
-/// "Remix Trip" on จัดแผน, "แก้ไขทริป" on ทริปของฉัน.
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({
-    required this.leading,
-    required this.onShare,
-    required this.action,
-  });
-
-  final Widget leading;
-  final VoidCallback onShare;
-  final Widget action;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          // On the narrowest phones the leading chip gives way rather than
-          // pushing the buttons off the edge.
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FittedBox(fit: BoxFit.scaleDown, child: leading),
-          ),
-        ),
-        Tooltip(
-          message: 'แชร์แผน',
-          child: GestureDetector(
-            onTap: onShare,
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: AppColors.chipBorder),
-              ),
-              child: const Icon(
-                Icons.ios_share,
-                size: 18,
-                color: AppColors.foreground,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: action)),
-      ],
-    );
-  }
-}
-
-class _PillButton extends StatelessWidget {
-  const _PillButton({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(99),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 17, color: Colors.white),
-            const SizedBox(width: 7),
-            Text(
-              label,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A titled panel that opens and closes, with optional header buttons.
-class _CollapsibleSection extends StatelessWidget {
-  const _CollapsibleSection({
-    required this.title,
-    required this.expanded,
-    required this.onToggle,
-    required this.child,
-    this.actions = const <Widget>[],
-  });
-
-  final String title;
-  final bool expanded;
-  final VoidCallback onToggle;
-  final Widget child;
-  final List<Widget> actions;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: _sectionBody,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            color: _sectionHead,
-            padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.foreground,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                for (final action in actions) ...[
-                  action,
-                  const SizedBox(width: 6),
-                ],
-                Tooltip(
-                  message: expanded ? 'ย่อ' : 'ขยาย',
-                  child: GestureDetector(
-                    onTap: onToggle,
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        expanded ? Icons.expand_less : Icons.expand_more,
-                        size: 20,
-                        color: primaryColor,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (expanded)
-            Padding(
-              // Thin at the sides: the cards inside have their own padding,
-              // and a second full gutter squeezed them.
-              padding: const EdgeInsets.fromLTRB(6, 10, 6, 12),
-              child: child,
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MiniIconButton extends StatelessWidget {
-  const _MiniIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 34,
-          height: 34,
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, size: 18, color: AppColors.foreground),
-        ),
       ),
     );
   }
@@ -2176,7 +1860,9 @@ class _ScheduleList extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelectDay,
     required this.onAddDay,
+    required this.onAddPlace,
     required this.callbacks,
+    this.onCloseExplore,
     this.notice,
   });
 
@@ -2184,7 +1870,12 @@ class _ScheduleList extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelectDay;
   final VoidCallback onAddDay;
+  final VoidCallback onAddPlace;
   final _ScheduleCallbacks callbacks;
+
+  /// The explore nudge's ✕; null once it has been closed, and then the
+  /// nudge is not shown. It also stays away on a day that has stops.
+  final VoidCallback? onCloseExplore;
 
   /// Shown above the day: today, the times a move left out of order.
   final Widget? notice;
@@ -2209,11 +1900,16 @@ class _ScheduleList extends StatelessWidget {
             child: chip,
           ),
         ),
-        const SizedBox(height: 12),
-        if (kScheduleExploreBannerEnabled) ...[
-          _ExploreBanner(onTap: callbacks.onExplore),
+        const Divider(height: 21, color: AppColors.line),
+        _AddPlaceButton(key: addPlaceButtonKey, onTap: onAddPlace),
+        // Only for a day with nothing in it yet: once the traveller has
+        // places, "don't know where to go?" no longer applies.
+        if (onCloseExplore != null &&
+            (days.isEmpty || days[selectedIndex].stops.isEmpty)) ...[
           const SizedBox(height: 12),
+          _ExploreBanner(onTap: callbacks.onExplore, onClose: onCloseExplore!),
         ],
+        const SizedBox(height: 14),
         if (notice != null) ...[notice!, const SizedBox(height: 12)],
         if (days.isEmpty)
           const _EmptyNote('ยังไม่มีวันในแผนนี้')
@@ -2224,80 +1920,124 @@ class _ScheduleList extends StatelessWidget {
   }
 }
 
-/// The nudge toward the place explorer, drawn with the design's dashed edge.
-class _ExploreBanner extends StatelessWidget {
-  const _ExploreBanner({required this.onTap});
+/// "+ เพิ่มสถานที่", in a dashed purple frame under the day picker.
+class _AddPlaceButton extends StatelessWidget {
+  const _AddPlaceButton({super.key, required this.onTap});
 
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _DashedBorderPainter(
-        color: AppColors.brandOrange.withValues(alpha: 0.55),
-        radius: 16,
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: CustomPaint(
+          painter: _DashedBorderPainter(
+            color: primaryColor.withValues(alpha: 0.8),
+            radius: 14,
+          ),
+          child: const SizedBox(
+            height: 54,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.add, size: 22, color: primaryColor),
+                SizedBox(width: 6),
+                Text(
+                  'เพิ่มสถานที่',
+                  style: TextStyle(
+                    color: primaryColor,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-      child: Container(
-        padding: const EdgeInsets.all(11),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF4EE),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: AppColors.brandOrange.withValues(alpha: 0.16),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.explore_outlined,
-                size: 18,
-                color: AppColors.brandOrange,
-              ),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text(
-                'ยังไม่รู้จะไปไหน? สำรวจสถานที่แนะนำ',
-                style: TextStyle(
-                  color: AppColors.foreground,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: onTap,
+    );
+  }
+}
+
+/// The nudge toward the place explorer: a purple strip with a ✕ to put it
+/// away and a white "สำรวจเลย" pill.
+class _ExploreBanner extends StatelessWidget {
+  const _ExploreBanner({required this.onTap, required this.onClose});
+
+  final VoidCallback onTap;
+  final VoidCallback onClose;
+
+  static const _fill = Color(0xFF9F7AF2);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+      decoration: BoxDecoration(
+        color: _fill,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Tooltip(
+            message: 'ปิดคำแนะนำ',
+            child: GestureDetector(
+              onTap: onClose,
               child: Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF28B6F),
-                  borderRadius: BorderRadius.circular(10),
+                width: 26,
+                height: 26,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFEDE6FB),
+                  shape: BoxShape.circle,
                 ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'สำรวจ',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(width: 2),
-                    Icon(Icons.chevron_right, size: 17, color: Colors.white),
-                  ],
-                ),
+                child: const Icon(Icons.close,
+                    size: 15, color: AppColors.foreground),
               ),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 9),
+          const Expanded(
+            child: Text(
+              'ยังไม่รู้จะไปไหน? เรามีที่แนะนำนะ',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: onTap,
+            child: Container(
+              height: 30,
+              padding: const EdgeInsets.only(left: 12, right: 6),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'สำรวจเลย',
+                    style: TextStyle(
+                      color: primaryColor,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 20, color: primaryColor),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2313,111 +2053,75 @@ class _DayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _cardEdge),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // The day picker above names the day, so the card only adds its
-          // date. The header takes a drop too: on a long day it saves
-          // dragging to the bottom.
-          if (day.dateLabel.isNotEmpty)
-            _DayDropZone(
-              day: day,
-              insertAt: day.stops.length,
-              onMoveStop: callbacks.onMoveStop,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-                child: _DayHeader(day: day),
-              ),
+    // An empty day still needs somewhere to drop a stop.
+    if (day.stops.isEmpty) {
+      return _DayDropZone(
+        day: day,
+        insertAt: 0,
+        onMoveStop: callbacks.onMoveStop,
+        child: const Padding(
+          padding: EdgeInsets.all(14),
+          child: Text(
+            'ยังไม่มีสถานที่ในวันนี้',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
-          // An empty day still needs somewhere to drop a stop.
-          if (day.stops.isEmpty)
-            _DayDropZone(
-              day: day,
-              insertAt: 0,
-              onMoveStop: callbacks.onMoveStop,
-              child: const Padding(
-                padding: EdgeInsets.all(14),
-                child: Text(
-                  'ยังไม่มีสถานที่ในวันนี้',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          if (day.stops.isNotEmpty) ...[
-            if (day.dateLabel.isNotEmpty)
-              const Divider(height: 1, color: _cardEdge),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < day.stops.length; i++)
-                    // The leg above a stop travels with it, and the server
-                    // recalculates the legs once the move lands.
-                    _StopDropTarget(
-                      key: ValueKey(day.stops[i].id),
-                      day: day,
-                      index: i,
-                      onMoveStop: callbacks.onMoveStop,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // The gap between two stops is the only place a leg
-                          // can go: blank, it offers to add one; otherwise it
-                          // shows the leg, which opens to edit.
-                          if (i > 0)
-                            if (_isBlankLeg(
-                                day.stops[i], day.segmentInto(day.stops[i])))
-                              _AddTravelRow(
-                                onTap: () => callbacks.onEditLeg(day, i),
-                              )
-                            else
-                              _LegRow(
-                                from: day.stops[i - 1],
-                                stop: day.stops[i],
-                                segment: day.segmentInto(day.stops[i]),
-                                onTap: () => callbacks.onEditLeg(day, i),
-                                onRetry: callbacks.onRetryLegs,
-                                retrying: callbacks.retryingLegs,
-                                onRecommend: callbacks.onRecommendLeg,
-                                recommendingId: callbacks.recommendingLegId,
-                              ),
-                          _StopCard(
-                            stop: day.stops[i],
-                            position: i + 1,
-                            drag: _StopDrag(
-                              stop: day.stops[i],
-                              fromDay: day,
-                              fromIndex: i,
-                            ),
-                            onDragAt: callbacks.onDragAt,
-                            onEdit: () => callbacks.onEditStop(day.stops[i]),
-                            onDelete: () =>
-                                callbacks.onDeleteStop(day.stops[i]),
-                          ),
-                        ],
-                      ),
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < day.stops.length; i++)
+          // The leg above a stop travels with it, and the server
+          // recalculates the legs once the move lands.
+          _StopDropTarget(
+            key: ValueKey(day.stops[i].id),
+            day: day,
+            index: i,
+            onMoveStop: callbacks.onMoveStop,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // The gap between two stops is the only place a leg can go:
+                // blank, it offers to add one; otherwise it shows the leg,
+                // which opens to edit.
+                if (i > 0)
+                  if (_isBlankLeg(day.stops[i], day.segmentInto(day.stops[i])))
+                    _AddTravelRow(onTap: () => callbacks.onEditLeg(day, i))
+                  else
+                    _LegRow(
+                      from: day.stops[i - 1],
+                      stop: day.stops[i],
+                      segment: day.segmentInto(day.stops[i]),
+                      onTap: () => callbacks.onEditLeg(day, i),
+                      onRetry: callbacks.onRetryLegs,
+                      retrying: callbacks.retryingLegs,
+                      onRecommend: callbacks.onRecommendLeg,
+                      recommendingId: callbacks.recommendingLegId,
                     ),
-                  // Nothing after the last stop: there is no next
-                  // destination to travel to. Appending by drag goes through
-                  // the day header instead.
-                ],
-              ),
+                _StopCard(
+                  stop: day.stops[i],
+                  position: i + 1,
+                  drag: _StopDrag(
+                    stop: day.stops[i],
+                    fromDay: day,
+                    fromIndex: i,
+                  ),
+                  onDragAt: callbacks.onDragAt,
+                  onEdit: () => callbacks.onEditStop(day.stops[i]),
+                  onDelete: () => callbacks.onDeleteStop(day.stops[i]),
+                ),
+              ],
             ),
-          ],
-        ],
-      ),
+          ),
+        // Nothing after the last stop: there is no next destination to
+        // travel to. Appending by drag goes through the day's chip instead.
+      ],
     );
   }
 }
@@ -2541,35 +2245,6 @@ class _DropLine extends StatelessWidget {
   }
 }
 
-class _DayHeader extends StatelessWidget {
-  const _DayHeader({required this.day});
-
-  final _PlanDay day;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Icon(Icons.calendar_today_outlined,
-            size: 14, color: primaryColor),
-        const SizedBox(width: 7),
-        Flexible(
-          child: Text(
-            day.dateLabel,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: primaryColor,
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// A stop: drag handle, numbered thumbnail, time, name, note, cost, and the
 /// delete and edit buttons.
 class _StopCard extends StatelessWidget {
@@ -2592,66 +2267,24 @@ class _StopCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
-  /// Edit and delete, behind one button so the card stays quiet. The sheet
-  /// closes before either runs — delete asks again in its own dialog.
-  void _openMenu(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (sheetContext) {
-        void run(VoidCallback action) {
-          Navigator.of(sheetContext).pop();
-          action();
-        }
-
-        return SafeArea(
-          top: false,
-          child: Column(
-            key: stopMenuSheetKey,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.edit_outlined,
-                    color: AppColors.brandOrange),
-                title: const Text(
-                  'แก้ไข',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                onTap: () => run(onEdit),
-              ),
-              ListTile(
-                leading:
-                    const Icon(Icons.delete_outline, color: Color(0xFFE4574C)),
-                title: const Text(
-                  'ลบ',
-                  style: TextStyle(
-                    color: Color(0xFFE4574C),
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                onTap: () => run(onDelete),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
+  /// What the cost line calls the money: an entry fee at a sight.
+  static String _costLabel(ActivityCategory? category) => switch (category) {
+        ActivityCategory.food => 'ค่าอาหาร',
+        ActivityCategory.hotel => 'ค่าที่พัก',
+        ActivityCategory.transport => 'ค่าเดินทาง',
+        _ => 'ค่าเข้า',
+      };
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.fromLTRB(8, 10, 10, 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFFAFAF9),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.line),
+        color: const Color(0xFFF7F5F0),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Tooltip(
             // Press and hold, not a plain drag: the page's own scroll view
@@ -2674,8 +2307,13 @@ class _StopCard extends StatelessWidget {
                     child: const _Handle(),
                   ),
           ),
-          _StopThumbnail(stop: stop, position: position),
-          const SizedBox(width: 11),
+          _StopThumbnail(
+            stop: stop,
+            position: position,
+            size: 100,
+            insetBadge: true,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2684,9 +2322,9 @@ class _StopCard extends StatelessWidget {
                   Text(
                     clockLabel(stop.time!),
                     style: const TextStyle(
-                      color: AppColors.muted,
+                      color: Color(0xFFF2865E),
                       fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 Text(
@@ -2697,8 +2335,8 @@ class _StopCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: AppColors.foreground,
-                    fontSize: 15,
-                    height: 1.25,
+                    fontSize: 16,
+                    height: 1.3,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -2709,7 +2347,7 @@ class _StopCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: AppColors.muted,
+                      color: Color(0xFF55524D),
                       fontSize: 12,
                       height: 1.35,
                       fontWeight: FontWeight.w500,
@@ -2717,24 +2355,35 @@ class _StopCard extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 8),
-                const Divider(height: 1, color: _cardEdge),
+                const Divider(height: 1, color: Color(0xFFE6E1D6)),
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    // On a 320pt phone the text column is ~110pt wide, which
-                    // the chip and the menu button overflow — let the chip give.
-                    Flexible(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _CostChip(amount: stop.cost),
+                    Expanded(
+                      child: Text(
+                        '${_costLabel(stop.category)} · ${stop.cost.asBaht}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 6),
+                    _CircleIconButton(
+                      icon: Icons.delete_outline,
+                      color: const Color(0xFFE4574C),
+                      tooltip: 'ลบ',
+                      onTap: onDelete,
+                    ),
                     const SizedBox(width: 8),
-                    _SquareIconButton(
-                      icon: Icons.more_horiz,
-                      color: AppColors.muted,
-                      tooltip: 'ตัวเลือกสถานที่',
-                      onTap: () => _openMenu(context),
+                    _CircleIconButton(
+                      icon: Icons.edit_outlined,
+                      color: AppColors.foreground,
+                      tooltip: 'แก้ไข',
+                      onTap: onEdit,
                     ),
                   ],
                 ),
@@ -2747,14 +2396,50 @@ class _StopCard extends StatelessWidget {
   }
 }
 
+/// The stop card's ลบ and แก้ไข: an outlined disc each.
+class _CircleIconButton extends StatelessWidget {
+  const _CircleIconButton({
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: color.withValues(alpha: 0.45)),
+          ),
+          child: Icon(icon, size: 16, color: color),
+        ),
+      ),
+    );
+  }
+}
+
 class _Handle extends StatelessWidget {
   const _Handle();
 
   @override
   Widget build(BuildContext context) {
     return const Padding(
-      padding: EdgeInsets.only(top: 18, right: 6),
-      child: Icon(Icons.drag_handle, size: 17, color: AppColors.muted),
+      padding: EdgeInsets.only(right: 6),
+      child: Icon(Icons.drag_handle, size: 17, color: AppColors.foreground),
     );
   }
 }
@@ -2858,12 +2543,16 @@ class _StopThumbnail extends StatelessWidget {
     required this.position,
     this.size = 58,
     this.badgeColor = AppColors.foreground,
+    this.insetBadge = false,
   });
 
   final Activity stop;
   final int position;
   final double size;
   final Color badgeColor;
+
+  /// The number sits on the photo's corner rather than hanging off it.
+  final bool insetBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -2934,16 +2623,20 @@ class _StopThumbnail extends StatelessWidget {
                 ),
               ),
             Positioned(
-              top: -4,
-              left: -4,
+              top: insetBadge ? 6 : -4,
+              left: insetBadge ? 6 : -4,
               child: Container(
                 width: 21,
                 height: 21,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: badgeColor,
+                  color: insetBadge
+                      ? Colors.black.withValues(alpha: 0.55)
+                      : badgeColor,
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 1.5),
+                  border: insetBadge
+                      ? null
+                      : Border.all(color: Colors.white, width: 1.5),
                 ),
                 child: Text(
                   '$position',
@@ -2956,78 +2649,6 @@ class _StopThumbnail extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CostChip extends StatelessWidget {
-  const _CostChip({required this.amount});
-
-  final double amount;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: _cardEdge),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.monetization_on_outlined,
-              size: 13, color: AppColors.muted),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              amount.asBaht,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.foreground,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SquareIconButton extends StatelessWidget {
-  const _SquareIconButton({
-    required this.icon,
-    required this.color,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: color.withValues(alpha: 0.55)),
-          ),
-          child: Icon(icon, size: 16, color: color),
         ),
       ),
     );
@@ -3308,7 +2929,7 @@ class _AddTravelRow extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             decoration: BoxDecoration(
-              color: const Color(0xFFF0F7F1),
+              color: Colors.white,
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Row(
@@ -3563,6 +3184,7 @@ class _PlanView {
     required this.destination,
     required this.coverImage,
     required this.dateLine,
+    this.shortDateLine = '',
     required this.durationLine,
     required this.chips,
     required this.sightCount,
@@ -3581,6 +3203,7 @@ class _PlanView {
       destination: destination,
       coverImage: coverImage,
       dateLine: dateLine,
+      shortDateLine: shortDateLine,
       durationLine: durationLine,
       chips: chips,
       sightCount: sightCount,
@@ -3653,6 +3276,12 @@ class _PlanView {
       dateLine: start == null || end == null
           ? 'ยังไม่ระบุวันที่'
           : '${slashDate(start)} - ${slashDate(end)}',
+      shortDateLine: start == null || end == null
+          ? 'ยังไม่ระบุวันที่'
+          : start.year == end.year
+              // "20/08 - 23/08/2026": the year once, as the header has it.
+              ? '${slashDate(start).substring(0, 5)} - ${slashDate(end)}'
+              : '${slashDate(start)} - ${slashDate(end)}',
       durationLine: dayCount > 0 ? '$dayCount วัน $nightCount คืน' : '',
       chips: _chipsOf(trip.brief),
       sightCount: sights,
@@ -3673,6 +3302,9 @@ class _PlanView {
   /// back to a stop's photo — see [_coverCandidates].
   final String? coverImage;
   final String dateLine;
+
+  /// [dateLine] with the start's year left off when both ends share it.
+  final String shortDateLine;
   final String durationLine;
   final List<String> chips;
   final int sightCount;
@@ -3785,37 +3417,63 @@ class _DaySelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAF5EC),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (var i = 0; i < days.length; i++) ...[
-              _wrap(
-                i,
-                _DayChip(
-                  label: 'วันที่ ${days[i].number}',
-                  selected: i == selectedIndex,
-                  onTap: () => onSelect(i),
-                ),
-              ),
-              const SizedBox(width: 4),
-            ],
-            _DayChip(
-              label: 'เพิ่มวัน',
-              selected: false,
-              filled: true,
-              icon: Icons.add,
-              onTap: onAddDay,
+    return Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < days.length; i++) ...[
+                  _wrap(
+                    i,
+                    _DayChip(
+                      label: 'วันที่ ${days[i].number}',
+                      selected: i == selectedIndex,
+                      onTap: () => onSelect(i),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(width: 8),
+        // Outside the scroll, so adding a day is always one tap away.
+        Semantics(
+          button: true,
+          child: GestureDetector(
+            onTap: onAddDay,
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: primaryColor.withValues(alpha: 0.25)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.add, size: 18, color: primaryColor),
+                  SizedBox(width: 2),
+                  Text(
+                    'วัน',
+                    style: TextStyle(
+                      color: primaryColor,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -3830,48 +3488,33 @@ class _DayChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.filled = false,
-    this.icon,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
-  /// "+ เพิ่มวัน" is white like the selected chip without being a selection.
-  final bool filled;
-  final IconData? icon;
-
   @override
   Widget build(BuildContext context) {
-    final onWhite = selected || filled;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 40,
+        height: 44,
+        constraints: const BoxConstraints(minWidth: 92),
         padding: const EdgeInsets.symmetric(horizontal: 18),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: onWhite ? Colors.white : Colors.transparent,
+          color: selected ? const Color(0xFFF5F1E6) : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 16, color: AppColors.foreground),
-              const SizedBox(width: 5),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: onWhite ? AppColors.foreground : AppColors.muted,
-                fontSize: 14,
-                fontWeight: onWhite ? FontWeight.w800 : FontWeight.w600,
-              ),
-            ),
-          ],
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? AppColors.foreground : AppColors.muted,
+            fontSize: 15,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+          ),
         ),
       ),
     );

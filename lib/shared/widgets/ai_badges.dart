@@ -11,7 +11,9 @@
 ///    already wears.
 ///  * [AiPlanChip] — `planMode == PlanMode.ai`: a real traveller used the AI
 ///    wizard to lay their own trip out. The least of the three — it says
-///    something about a tool, not about who is speaking.
+///    something about a tool, not about who is speaking. **Hidden on cards**
+///    behind `kAiPlanChipEnabled`, which is off: beside the "Ai ทริป" tab it
+///    was read as "this is an AI trip", which is the other question.
 ///
 /// All three read false/absent as "not AI", so a server that has not grown
 /// the columns yet simply shows nothing rather than guessing.

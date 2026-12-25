@@ -202,8 +202,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 const SizedBox(height: _sectionGap),
                 // No ดูทั้งหมด on this one: the wall below already is
                 // everything, and the tabs over it are how it gets narrowed.
+                const SizedBox(height: 15),
                 const HomeSectionHeader(title: 'ปันไกด์ยอดนิยมทั้งหมด'),
-                const SizedBox(height: 10),
+                const SizedBox(height: 5),
                 // The wall sits on a band a hair off white, so it reads as
                 // one block under the heading rather than loose cards.
                 Container(

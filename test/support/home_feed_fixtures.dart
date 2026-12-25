@@ -198,16 +198,16 @@ List<Override> homeOverrides(
   ];
 }
 
-/// The server's `category` rules, as `docs` spells them: **the wizard alone**
-/// is Ai ทริป. A plan an AI Influencer wrote is `isAiGenerated`, which is a
-/// different question, and it lands under ทริป with every other plan.
+/// The server's `category` rules: Ai ทริป is **an AI Influencer's plan**
+/// (`isAiGenerated`), not the wizard. A traveller's own plan built with the
+/// assistant lands under ทริป with every other plan.
 bool _inCategory(TripListItem trip, TripCategory category) =>
     switch (category) {
       TripCategory.all => true,
       TripCategory.trip =>
-        trip.type == TripType.planTrip && trip.planMode != PlanMode.ai,
+        trip.type == TripType.planTrip && !trip.isAiGenerated,
       TripCategory.aiTrip =>
-        trip.type == TripType.planTrip && trip.planMode == PlanMode.ai,
+        trip.type == TripType.planTrip && trip.isAiGenerated,
       TripCategory.guidebook => trip.type == TripType.content,
     };
 

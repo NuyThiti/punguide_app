@@ -1223,16 +1223,24 @@ void main() {
         }),
       ];
       adapter.replies['POST /days/day-1/items'] = [
-        FakeReply(201, <String, dynamic>{
-          'id': 'item-1',
-          'title': 'สะพานมังกร',
-          'category': 'sightseeing',
-          'order': 0,
-          'cost': 0,
-        }),
+        for (final (i, name) in [(1, 'ตลาดฮาน'), (2, 'สะพานมังกร')])
+          FakeReply(201, <String, dynamic>{
+            'place': <String, dynamic>{
+              'id': 'item-$i',
+              'title': name,
+              'category': 'sightseeing',
+              'order': i - 1,
+              'cost': 0,
+            },
+          }),
       ];
-      adapter.replies['POST /trips/trip-new/travel-segments/retry'] = [
-        FakeReply(201, <dynamic>[]),
+      adapter.replies['PATCH /days/day-1/items/order'] = [
+        FakeReply(200, <String, dynamic>{
+          'id': 'day-1',
+          'dayNumber': 1,
+          'activities': <dynamic>[],
+          'travelSegments': <dynamic>[],
+        }),
       ];
       adapter.replies['PATCH /trips/trip-new'] = [
         FakeReply(200, createdTripJson()),
@@ -1257,8 +1265,12 @@ void main() {
           .toList();
       expect(adds, ['place-han', 'place-dragon']);
       expect(adapter.paths, isNot(contains('POST /days/day-2/items')));
+      // Re-saving the order is what has the server build the day's legs.
+      expect(adapter.bodyOf('PATCH /days/day-1/items/order'), {
+        'itemIds': ['item-1', 'item-2'],
+      });
       expect(adapter.paths,
-          contains('POST /trips/trip-new/travel-segments/retry'));
+          isNot(contains('POST /trips/trip-new/travel-segments/retry')));
       expect(adapter.bodyOf('PATCH /trips/trip-new'), {'visibility': 'public'});
       expect(find.text('edit trip-new'), findsOneWidget);
     });

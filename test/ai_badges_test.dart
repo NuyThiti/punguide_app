@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pluno/core/api/pluno_api.dart';
+import 'package:pluno/core/config/feature_flags.dart';
 import 'package:pluno/features/home/presentation/widgets/pun_guide_card.dart';
 import 'package:pluno/features/home/presentation/widgets/pun_guide_tabs.dart';
 import 'package:pluno/shared/widgets/ai_badges.dart';
@@ -106,7 +107,7 @@ void main() {
 
   group('which plan tab a trip lands in', () {
     /// Every plan belongs to exactly one of the two plan tabs, and to no
-    /// other — this is what keeps แผนทริป a cut of the wall rather than the
+    /// other — this is what keeps ทริป a cut of the wall rather than the
     /// whole of it.
     void expectsTab(TripListItem trip, PunGuideTab expected) {
       for (final tab in PunGuideTab.values) {
@@ -130,16 +131,18 @@ void main() {
       expectsTab(feedTrip(id: 'old'), PunGuideTab.planTrip);
     });
 
-    test('the wizard sends a plan to the Ai tab', () {
+    test('the wizard does not move a plan — it is still the traveller\'s', () {
+      // A person who used a tool. The assistant laying out the days does not
+      // make the trip the assistant's, and the Ai tab is about authorship.
       expectsTab(
         feedTrip(id: 'wizard', planMode: 'ai'),
-        PunGuideTab.aiPlanTrip,
+        PunGuideTab.planTrip,
       );
     });
 
-    test('so does an AI Influencer having written it', () {
-      // The case the split was missing: planned by hand as far as the column
-      // knows, but nobody was ever there.
+    test('an AI Influencer having written it is what moves a plan', () {
+      // Planned by hand as far as the column knows, but nobody was ever
+      // there. This is the one question the two plan tabs split on.
       expectsTab(
         feedTrip(id: 'influencer', planMode: 'manual', isAiGenerated: true),
         PunGuideTab.aiPlanTrip,
@@ -198,29 +201,34 @@ void main() {
       expect(find.byKey(PunGuideCard.aiDiscKey), findsNothing);
     });
 
-    testWidgets('a plan laid out by the wizard carries the chip',
+    testWidgets('no plan wears the wizard chip while the flag is down',
+        (tester) async {
+      // [kAiPlanChipEnabled] is off: the chip is built but not shipped,
+      // because it reads too close to the "Ai ทริป" tab. Flip the flag and
+      // this expectation is the one to turn around.
+      for (final mode in <String?>['ai', null, 'manual', 'remixed']) {
+        await tester.pumpWidget(_card(feedTrip(planMode: mode)));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byType(AiPlanChip),
+          kAiPlanChipEnabled && mode == 'ai' ? findsOneWidget : findsNothing,
+          reason: 'planMode=$mode',
+        );
+      }
+    });
+
+    testWidgets('the wizard alone still puts no authorship mark on a card',
         (tester) async {
       await tester.pumpWidget(_card(feedTrip(planMode: 'ai')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(AiPlanChip), findsOneWidget);
-      expect(find.text('AI แผนทริป'), findsOneWidget);
       // A real traveller made it: no authorship mark of either kind.
       expect(find.byKey(PunGuideCard.aiDiscKey), findsNothing);
       expect(find.byType(AiCreatorMark), findsNothing);
     });
 
-    testWidgets('a plan made by hand, or before the column existed, does not',
-        (tester) async {
-      for (final mode in <String?>[null, 'manual', 'remixed']) {
-        await tester.pumpWidget(_card(feedTrip(planMode: mode)));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(AiPlanChip), findsNothing, reason: 'planMode=$mode');
-      }
-    });
-
-    testWidgets('all three can land on one card at once', (tester) async {
+    testWidgets('the marks a card can wear at once do not collide', (tester) async {
       await tester.pumpWidget(
         _card(
           feedTrip(
@@ -234,7 +242,10 @@ void main() {
 
       expect(find.byKey(PunGuideCard.aiDiscKey), findsOneWidget);
       expect(find.byType(AiCreatorMark), findsOneWidget);
-      expect(find.byType(AiPlanChip), findsOneWidget);
+      expect(
+        find.byType(AiPlanChip),
+        kAiPlanChipEnabled ? findsOneWidget : findsNothing,
+      );
       expect(tester.takeException(), isNull);
     });
   });

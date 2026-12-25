@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/api/pluno_api.dart';
+import '../../../../core/config/feature_flags.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/models/trip_facts.dart';
 import '../../../../shared/widgets/ai_badges.dart';
@@ -196,8 +197,10 @@ class PunGuideCard extends StatelessWidget {
                         ],
                         // A real traveller's own plan, laid out by the
                         // wizard. Last, and Flexible, so it is what gives way
-                        // on the rare card wearing all three.
-                        if (trip.planMode == PlanMode.ai) ...[
+                        // on the rare card wearing all three. Hidden for now
+                        // behind [kAiPlanChipEnabled]: it reads too close to
+                        // the "Ai ทริป" tab, which is about who posted.
+                        if (kAiPlanChipEnabled && trip.planMode == PlanMode.ai) ...[
                           const SizedBox(width: 5),
                           const Flexible(child: AiPlanChip()),
                         ],

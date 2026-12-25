@@ -67,6 +67,7 @@ Future<bool> showTravelLegSheet(
   List<Activity> emptyLegs = const <Activity>[],
   TravelSegment? segment,
   ValueChanged<TravelSegment>? onSegmentChanged,
+  Future<TravelSegment?> Function()? onCreateSegment,
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -83,6 +84,7 @@ Future<bool> showTravelLegSheet(
       emptyLegs: emptyLegs,
       segment: segment,
       onSegmentChanged: onSegmentChanged,
+      onCreateSegment: onCreateSegment,
     ),
   );
   return saved ?? false;
@@ -98,6 +100,7 @@ class TravelLegSheet extends ConsumerStatefulWidget {
     required this.emptyLegs,
     this.segment,
     this.onSegmentChanged,
+    this.onCreateSegment,
   });
 
   final String tripId;
@@ -107,8 +110,13 @@ class TravelLegSheet extends ConsumerStatefulWidget {
   final List<Activity> emptyLegs;
 
   /// The server's route for this leg, whose mode the sheet can change. Null
-  /// when there is none yet — then the section is left out.
+  /// when there is none yet — then [onCreateSegment] can ask for one.
   final TravelSegment? segment;
+
+  /// Has the server measure this leg when it has no route yet, answering the
+  /// new one (null if it still has none). Without it, and without [segment],
+  /// the routing section is left out.
+  final Future<TravelSegment?> Function()? onCreateSegment;
 
   /// A new mode was saved; it is saved on the tap, not with บันทึก.
   final ValueChanged<TravelSegment>? onSegmentChanged;
@@ -149,19 +157,39 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
 
   Future<void> _pickMode(TravelMode? mode) async {
     final segment = _segment;
-    if (segment == null || _changingMode) return;
+    if (_changingMode) return;
+    if (segment == null && widget.onCreateSegment == null) return;
     // Picking the chip already picked would re-route for nothing — except a
     // recommendation the provider failed on, where it is the retry.
-    if (mode == _pickedMode && !(mode == null && segment.isRetryable)) return;
+    if (segment != null &&
+        mode == _pickedMode &&
+        !(mode == null && segment.isRetryable)) {
+      return;
+    }
     setState(() {
       _changingMode = true;
       _pendingMode = mode;
     });
     try {
       final api = await ref.read(plunoApiProvider.future);
-      final updated = mode == null
-          ? await api.itinerary.recommendTravelMode(segment.id)
-          : await api.itinerary.setTravelMode(segment.id, mode);
+      final TravelSegment updated;
+      if (segment == null) {
+        // No route yet: the server measures it on its own recommendation,
+        // which is the whole of แนะนำอัตโนมัติ; a mode of their own goes on
+        // top of that.
+        final created = await widget.onCreateSegment!();
+        if (created == null) {
+          _modeFailed('คำนวณการเดินทางไม่สำเร็จ ลองใหม่อีกครั้ง');
+          return;
+        }
+        updated = mode == null || created.lacksCoordinates
+            ? created
+            : await api.itinerary.setTravelMode(created.id, mode);
+      } else {
+        updated = mode == null
+            ? await api.itinerary.recommendTravelMode(segment.id)
+            : await api.itinerary.setTravelMode(segment.id, mode);
+      }
       if (!mounted) return;
       setState(() {
         _segment = updated;
@@ -328,9 +356,9 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _RouteBanner(from: widget.from, to: widget.to),
-                    if (_segment != null) ...[
+                    if (_segment != null || widget.onCreateSegment != null) ...[
                       const SizedBox(height: 18),
-                      _routeModes(_segment!),
+                      _routeModes(_segment),
                       const SizedBox(height: 18),
                       const _Label('รายละเอียดการเดินทาง (ไม่บังคับ)'),
                     ] else
@@ -432,11 +460,10 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
 
   /// วิธีเดินทาง — the mode the server routes this leg in, and what that came
   /// to. Saved on the tap: it is a separate thing from the description below.
-  Widget _routeModes(TravelSegment segment) {
-    final picked = _pickedMode;
+  Widget _routeModes(TravelSegment? segment) {
     // No mode can route a stop without a location, so the chips would only
     // send requests that fail the same way; the message says what will work.
-    if (segment.lacksCoordinates) {
+    if (segment != null && segment.lacksCoordinates) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -464,13 +491,18 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
                         ? Icons.auto_awesome
                         : travelModeIcon(mode)),
                 busy: _changingMode && _pendingMode == mode,
-                selected: picked == mode,
+                // Nothing picked until there is a route: the chips are the way
+                // to ask for one.
+                selected: segment != null && _pickedMode == mode,
                 onTap: () => _pickMode(mode),
               ),
           ],
         ),
         const SizedBox(height: 10),
-        _RouteResult(segment: segment),
+        if (segment != null)
+          _RouteResult(segment: segment)
+        else
+          const _RouteHint(),
       ],
     );
   }
@@ -667,6 +699,39 @@ class _TravelLegSheetState extends ConsumerState<TravelLegSheet> {
         border: Border.all(color: _chipBorder),
       ),
       child: child,
+    );
+  }
+}
+
+/// Under the routing chips before the leg has a route.
+class _RouteHint extends StatelessWidget {
+  const _RouteHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: routeModeResultKey,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: _green.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.auto_awesome, size: 16, color: _green),
+          SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'เลือกวิธีเดินทาง ระบบจะคำนวณเวลาและระยะทางให้',
+              style: TextStyle(
+                color: _green,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

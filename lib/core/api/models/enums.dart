@@ -134,11 +134,11 @@ enum PlanMode {
 /// One value, three endpoints: the whole page answers to the same tab, so
 /// the rails and the wall cannot end up describing different feeds.
 ///
-/// **"Ai" here means the wizard and nothing else.** [aiTrip] is
-/// `planMode: ai` — a person who planned with the assistant. A post written
-/// by an AI Influencer is a different question entirely, asked through
-/// `isAiGenerated` and `creator.isAiCreator`, and those rows sit under
-/// [trip] like any other plan.
+/// **"Ai" here means an AI Influencer, not the wizard.** [aiTrip] is
+/// `type: plan_trip` with `isAiGenerated` — a plan nobody was behind.
+/// A traveller's own plan built with the assistant (`planMode: ai`) is a
+/// person's trip and comes back under [trip]; ask for those with
+/// `planMode` instead, which is a filter of its own.
 ///
 /// [all] is sent as no key at all rather than the word "all": an unfiltered
 /// feed is the one shape that worked before this parameter existed, and it

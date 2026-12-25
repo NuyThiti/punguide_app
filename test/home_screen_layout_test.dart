@@ -255,12 +255,13 @@ void main() {
         creatorName: 'writer',
       )),
       TripListItem.fromJson(feedTripJson(
-        id: 'wizard',
-        title: 'แผนจากวิซาร์ด',
-        planMode: 'ai',
+        id: 'influencer',
+        title: 'แผนของอินฟลู AI',
+        isAiGenerated: true,
         destination: 'ปูซาน, เกาหลีใต้',
         country: 'เกาหลีใต้',
         creatorName: 'botplanner',
+        isAiCreator: true,
       )),
     ]));
     await tester.pumpAndSettle();
@@ -269,7 +270,7 @@ void main() {
     // every row's destination and creator is on the rails above it.
     expect(find.text('คู่มือเยาวราช'), findsOneWidget);
     expect(find.text('แผนสามวัน'), findsOneWidget);
-    expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
+    expect(find.text('แผนของอินฟลู AI'), findsOneWidget);
     expect(find.byType(DestinationCard), findsNWidgets(3));
     expect(find.text('ครีเอเตอร์ยอดนิยม'), findsOneWidget);
 
@@ -284,23 +285,22 @@ void main() {
     expect(find.text('writer'), findsWidgets);
     expect(find.text('planner'), findsNothing);
 
-    // ทริป takes the plans the wizard did not make. The fixture carries no
-    // planMode at all, which is what a row stored before the column existed
-    // looks like.
+    // ทริป takes the plans a person is behind — the wizard included. Only an
+    // AI Influencer's plan leaves this tab.
     await _showPlans(tester);
     expect(find.text('แผนสามวัน'), findsOneWidget);
     expect(find.text('คู่มือเยาวราช'), findsNothing);
-    expect(find.text('แผนจากวิซาร์ด'), findsNothing);
+    expect(find.text('แผนของอินฟลู AI'), findsNothing);
     expect(find.text('ไทย'), findsOneWidget);
     expect(find.text('ญี่ปุ่น'), findsNothing);
     // Still the plain heading: these are not AI creators.
     expect(find.text('ครีเอเตอร์ยอดนิยม'), findsOneWidget);
     expect(find.text('Ai ครีเอเตอร์'), findsNothing);
 
-    // Ai ทริป is `planMode: ai`, and nothing else. This is the one tab whose
-    // rail really is made of AI creators, so it is the one that says so.
+    // Ai ทริป is `isAiGenerated`, and nothing else — the plans nobody was
+    // behind. Its rail really is made of AI accounts, so it says so.
     await _tapTab(tester, 'Ai ทริป');
-    expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
+    expect(find.text('แผนของอินฟลู AI'), findsOneWidget);
     expect(find.text('แผนสามวัน'), findsNothing);
     expect(find.text('เกาหลีใต้'), findsOneWidget);
     expect(find.text('botplanner'), findsWidgets);
@@ -311,7 +311,7 @@ void main() {
     await _tapTab(tester, 'ทั้งหมด');
     expect(find.text('แผนสามวัน'), findsOneWidget);
     expect(find.text('คู่มือเยาวราช'), findsOneWidget);
-    expect(find.text('แผนจากวิซาร์ด'), findsOneWidget);
+    expect(find.text('แผนของอินฟลู AI'), findsOneWidget);
     expect(find.byType(DestinationCard), findsNWidgets(3));
     expect(
       find.descendant(

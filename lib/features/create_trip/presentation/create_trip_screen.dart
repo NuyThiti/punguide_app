@@ -1100,16 +1100,29 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
       final perDay = (_picks.length / days.length).ceil() > _picksPerDay
           ? (_picks.length / days.length).ceil()
           : _picksPerDay;
+      final added = <String, List<String>>{};
       for (var i = 0; i < _picks.length; i++) {
         final day = days[(i ~/ perDay).clamp(0, days.length - 1)];
-        await api.itinerary.addItem(
+        final created = await api.itinerary.addItem(
           day.id,
           placeId: _picks[i].id,
-          // Measured once at the end, not leg by leg.
+          // Measured once per day at the end, not leg by leg.
           calculateTravelSegments: false,
         );
+        (added[day.id] ??= []).add(created.activity.id);
       }
-      await api.itinerary.retryTravelSegments(trip.id);
+      // Re-saving the order is what makes the server route a day: it builds
+      // every missing leg. POST …/retry would not — it only revisits days
+      // that already carry a failed leg, and these days have none yet.
+      for (final entry in added.entries) {
+        if (entry.value.length < 2) continue;
+        try {
+          await api.itinerary.reorderItems(entry.key, entry.value);
+        } catch (error) {
+          // The places are in; the legs can still be measured in the editor.
+          debugPrint('Routing the picked places failed: $error');
+        }
+      }
       return true;
     } catch (error) {
       debugPrint('Adding picked places failed: $error');

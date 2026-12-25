@@ -7,7 +7,6 @@ import 'package:pluno/features/location_access/presentation/providers/location_p
 import 'package:pluno/features/location_access/domain/location_service.dart';
 import 'package:pluno/features/location_access/data/location_permission_store.dart';
 import 'package:pluno/shared/widgets/cover_image.dart';
-import 'package:pluno/features/create_post/presentation/widgets/post_audience_chip.dart';
 import 'package:pluno/features/create_trip/presentation/widgets/location_picker_sheet.dart';
 import 'package:pluno/features/create_trip/presentation/widgets/travel_leg_sheet.dart';
 import 'package:go_router/go_router.dart';
@@ -272,18 +271,6 @@ Widget _harness() => ProviderScope(
       ),
     );
 
-/// The value inside one hero stat tile. The tiles share their digits with the
-/// numbered badges on the stop thumbnails, so a bare find.text is ambiguous.
-void expectStat(WidgetTester tester, String label, String value) {
-  final tile =
-      find.ancestor(of: find.text(label), matching: find.byType(Column)).first;
-  expect(
-    find.descendant(of: tile, matching: find.text(value)),
-    findsOneWidget,
-    reason: '$label should read $value',
-  );
-}
-
 /// Opens สรุปงบ on a trip that has spent money.
 Future<void> openBudgetTab(
   WidgetTester tester, {
@@ -331,17 +318,12 @@ Future<void> dragStopTo(WidgetTester tester, Finder handle, Offset to) async {
   await gesture.up();
 }
 
-/// Opens the first stop's ⋯ menu and picks [label] (แก้ไข or ลบ) from it.
+/// Taps the first stop card's [label] button (แก้ไข or ลบ).
 Future<void> openStopAction(WidgetTester tester, String label) async {
-  final more = find.byIcon(Icons.more_horiz).first;
-  await tester.ensureVisible(more);
+  final button = find.byTooltip(label).first;
+  await tester.ensureVisible(button);
   await tester.pumpAndSettle();
-  await tester.tap(more);
-  await tester.pumpAndSettle();
-  await tester.tap(find.descendant(
-    of: find.byKey(stopMenuSheetKey),
-    matching: find.text(label),
-  ));
+  await tester.tap(button);
   await tester.pumpAndSettle();
 }
 
@@ -387,113 +369,90 @@ void main() {
     });
   });
 
-  testWidgets('the hero prints the trip facts off the API trip',
+  testWidgets('the header prints the destination, dates and length',
       (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    expect(find.text('สร้างทริป'), findsOneWidget);
     expect(find.text('หลวงพระบาง, ลาว'), findsOneWidget);
-    expect(find.text('20/08/2026 - 22/08/2026'), findsOneWidget);
-    expect(find.text('3 วัน 2 คืน'), findsOneWidget);
+    // The start's year is left off when both ends share it.
+    expect(find.text('20/08 - 22/08/2026 • 3 วัน 2 คืน •'), findsOneWidget);
+    expect(find.text('สร้างทริป'), findsNothing);
   });
 
-  testWidgets('the brief comes back as chips in pace, transport, style order',
-      (tester) async {
+  testWidgets('the header marks the first two trip styles', (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    for (final label in [
-      'สายจัดเต็ม',
-      'รถสาธารณะ',
-      'วัฒนธรรม',
-      'อาหาร',
-      'ไนท์ไลฟ์'
-    ]) {
-      expect(find.text(label), findsOneWidget, reason: label);
-    }
-  });
-
-  testWidgets('the budget stat is per day, not the stored trip total',
-      (tester) async {
-    await tester.pumpWidget(_harness());
-    await tester.pumpAndSettle();
-
-    // 60,000 over three days.
-    expect(find.text('฿20,000'), findsOneWidget);
-    expect(find.text('งบ/วัน'), findsOneWidget);
-  });
-
-  testWidgets('stops are counted by category, lodging off the budget summary',
-      (tester) async {
-    adapter.replies['GET /trips/trip-1'] = [
-      FakeReply(
-        200,
-        _tripJson(days: [
-          <String, dynamic>{
-            'id': 'd1',
-            'dayNumber': 1,
-            'date': '2026-08-20',
-            'activities': <Map<String, dynamic>>[
-              {'id': 's1', 'title': 'วัดเชียงทอง', 'category': 'sightseeing'},
-              {'id': 's2', 'title': 'ปีนภูสี', 'category': 'activity'},
-              {'id': 's3', 'title': 'ตลาดเช้า', 'category': 'food'},
-            ],
-          },
-        ]),
-      ),
-    ];
-
-    await tester.pumpWidget(_harness());
-    await tester.pumpAndSettle();
-
-    expectStat(tester, 'ที่เที่ยว', '2'); // sightseeing + activity
-    expectStat(tester, 'ร้านอาหาร', '1');
-    expectStat(tester, 'ที่พัก', '1'); // off the budget summary
+    expect(find.byTooltip('วัฒนธรรม'), findsOneWidget);
+    expect(find.byTooltip('อาหาร'), findsOneWidget);
+    expect(find.byTooltip('ไนท์ไลฟ์'), findsNothing);
   });
 
   testWidgets('an unfilled plan still gets a row per day', (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    // A chip per day, and the first day's card.
+    // A chip per day, and the first day's (empty) stops.
     expect(find.text('วันที่ 1'), findsOneWidget);
     expect(find.text('วันที่ 2'), findsOneWidget);
     expect(find.text('วันที่ 3'), findsOneWidget);
-    expect(find.text('Thu, 20 Aug'), findsOneWidget);
-    expect(find.text('Sat, 22 Aug'), findsNothing);
+    expect(find.text('ยังไม่มีสถานที่ในวันนี้'), findsOneWidget);
 
     await tester.tap(find.text('วันที่ 3'));
     await tester.pumpAndSettle();
-    expect(find.text('Sat, 22 Aug'), findsOneWidget);
-    expect(find.text('Thu, 20 Aug'), findsNothing);
-    // One add button, beside the visibility chip — not one per day.
+    expect(find.text('ยังไม่มีสถานที่ในวันนี้'), findsOneWidget);
+    // One add button, under the day picker — not one per day.
     expect(find.byKey(addPlaceButtonKey), findsOneWidget);
   });
 
-  testWidgets('ตารางแผน no longer carries the explore banner', (tester) async {
+  testWidgets('the explore nudge shows under เพิ่มสถานที่, and ✕ puts it away',
+      (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    expect(find.text('วันที่ 1'), findsOneWidget);
-    expect(find.text('ยังไม่รู้จะไปไหน? สำรวจสถานที่แนะนำ'), findsNothing);
+    expect(find.text('ยังไม่รู้จะไปไหน? เรามีที่แนะนำนะ'), findsOneWidget);
+    expect(find.text('สำรวจเลย'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('ปิดคำแนะนำ'));
+    await tester.pumpAndSettle();
+    expect(find.text('ยังไม่รู้จะไปไหน? เรามีที่แนะนำนะ'), findsNothing);
   });
 
-  testWidgets('ตารางแผน collapses and ที่พักของคุณ opens', (tester) async {
+  testWidgets('a day with stops does not show the explore nudge',
+      (tester) async {
+    tester.view.physicalSize = const Size(393 * 3, 1800 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    adapter.replies['GET /trips/trip-1'] = [
+      FakeReply(200, _tripJson(days: _twoDays()))
+    ];
+
+    await tester.pumpWidget(_harness());
+    await tester.pumpAndSettle();
+    expect(find.text('วัดเชียงทอง'), findsOneWidget);
+    expect(find.text('ยังไม่รู้จะไปไหน? เรามีที่แนะนำนะ'), findsNothing);
+
+    // วันที่ 3 has no stops, so the nudge is back there.
+    await tester.ensureVisible(find.text('วันที่ 3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('วันที่ 3'));
+    await tester.pumpAndSettle();
+    expect(find.text('ยังไม่รู้จะไปไหน? เรามีที่แนะนำนะ'), findsOneWidget);
+  });
+
+  testWidgets('the editor opens on จัดแผน; ที่พัก is a tab of its own',
+      (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    // The schedule starts open, lodging starts closed.
     expect(find.text('วันที่ 1'), findsOneWidget);
     expect(find.text('Villa Maly'), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.expand_less));
-    await tester.pumpAndSettle();
-    expect(find.text('วันที่ 1'), findsNothing);
-
-    await tester.tap(find.byIcon(Icons.expand_more).first);
+    await tester.tap(find.text('ที่พัก'));
     await tester.pumpAndSettle();
     expect(find.text('Villa Maly'), findsOneWidget);
+    expect(find.text('วันที่ 1'), findsNothing);
   });
 
   testWidgets('a failed budget read leaves the itinerary standing',
@@ -556,10 +515,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(addPlaceButtonKey), findsOneWidget);
-    expect(find.text('ตารางแผน'), findsOneWidget);
   });
 
-  testWidgets('the hero survives a narrow phone', (tester) async {
+  testWidgets('the header survives a narrow phone', (tester) async {
     tester.view.physicalSize = const Size(320 * 3, 700 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -567,17 +525,19 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    expect(find.text('ร้านอาหาร'), findsOneWidget);
-    expect(find.text('งบ/วัน'), findsOneWidget);
+    expect(find.text('หลวงพระบาง, ลาว'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('สภาพอากาศ is not offered as a tab', (tester) async {
+  testWidgets('the tabs are ที่พัก, จัดแผน, ออกเดินทาง and สรุปงบ',
+      (tester) async {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    expect(find.text('จัดแผน'), findsOneWidget);
-    expect(find.text('ทริปของฉัน'), findsOneWidget);
-    expect(find.text('สรุปงบ'), findsOneWidget);
+    for (final label in ['ที่พัก', 'จัดแผน', 'ออกเดินทาง', 'สรุปงบ']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.text('ทริปของฉัน'), findsNothing);
     expect(find.text('สภาพอากาศ'), findsNothing);
   });
 
@@ -593,7 +553,7 @@ void main() {
     expect(find.text('06:00 PM'), findsOneWidget);
     expect(find.text('วัดเชียงทอง'), findsOneWidget);
     expect(find.text('วัดคู่บ้านคู่เมือง ศิลปะล้านช้าง'), findsOneWidget);
-    expect(find.text('฿300'), findsOneWidget);
+    expect(find.text('ค่าเข้า · ฿300'), findsOneWidget);
     // The numbered badge on each thumbnail.
     expect(find.text('1'), findsWidgets);
     expect(find.text('2'), findsWidgets);
@@ -699,7 +659,7 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
 
     // No hero and no heading row: the tab opens straight onto the map.
@@ -710,7 +670,7 @@ void main() {
     // back rather than build a GoogleMap the SDK would throw on.
     expect(find.text('แผนที่ยังไม่ได้ตั้งค่า'), findsOneWidget);
     expect(find.byType(GoogleMap), findsNothing);
-    expect(find.text('เพิ่มวัน'), findsOneWidget);
+    expect(find.text('วัน'), findsOneWidget); // + วัน
     expect(find.text('วันที่ 1'), findsOneWidget);
     expect(find.text('วันที่ 2'), findsOneWidget);
   });
@@ -728,7 +688,7 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
 
     expect(find.text('วัดเชียงทอง'), findsOneWidget);
@@ -754,7 +714,7 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
 
     expect(find.text('เพิ่มกิจกรรมในวันที่ 1'), findsOneWidget);
@@ -794,7 +754,7 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
 
     // The leg chip drops the cost — that has a chip of its own here.
@@ -806,26 +766,20 @@ void main() {
     expect(time.style?.color, const Color(0xFFF4703A));
   });
 
-  testWidgets('only จัดแผน shows the hero', (tester) async {
+  testWidgets('every tab keeps the header', (tester) async {
     adapter.replies['GET /trips/trip-1'] = [
       FakeReply(200, _tripJson(days: _twoDays()))
     ];
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-    expect(find.text('ร้านอาหาร'), findsOneWidget);
 
-    await tester.tap(find.text('ทริปของฉัน'));
-    await tester.pumpAndSettle();
-    expect(find.text('ร้านอาหาร'), findsNothing);
-
-    await tester.tap(find.text('สรุปงบ'));
-    await tester.pumpAndSettle();
-    expect(find.text('งบ/วัน'), findsNothing);
-
-    await tester.tap(find.text('จัดแผน'));
-    await tester.pumpAndSettle();
-    expect(find.text('ร้านอาหาร'), findsOneWidget);
+    for (final tab in ['ที่พัก', 'ออกเดินทาง', 'สรุปงบ', 'จัดแผน']) {
+      await tester.tap(find.text(tab));
+      await tester.pumpAndSettle();
+      expect(find.text('หลวงพระบาง, ลาว'), findsOneWidget, reason: tab);
+      expect(find.byKey(planMenuButtonKey), findsOneWidget, reason: tab);
+    }
   });
 
   testWidgets('dragging a stop sends the whole day in its new order',
@@ -1028,7 +982,7 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
 
     // Closed, the only action a card offers is to open it.
@@ -1063,7 +1017,7 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
 
     expect(find.text('แผนที่ยังไม่ได้ตั้งค่า'), findsOneWidget);
@@ -1120,7 +1074,7 @@ void main() {
       findsNothing,
     );
 
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
     expect(find.byWidgetPredicate(showsUpload), findsOneWidget);
   });
@@ -1382,7 +1336,7 @@ void main() {
           body.keys, unorderedEquals(['travelStyles', 'customStyles', 'pace']));
     });
 
-    testWidgets('constraints show on the hero and are edited with the rest',
+    testWidgets('constraints are edited with the rest of the identity',
         (tester) async {
       tester.view.physicalSize = const Size(393 * 3, 1800 * 3);
       tester.view.devicePixelRatio = 3;
@@ -1395,11 +1349,8 @@ void main() {
 
       await tester.pumpWidget(_harness());
       await tester.pumpAndSettle();
-      // The enum one by its Thai name, the dietary one as it was typed.
-      expect(find.text('มีผู้สูงอายุ'), findsOneWidget);
-      expect(find.text('อิสลาม'), findsOneWidget);
 
-      // Both live in the top bar's menu.
+      // The identity sheet lives in the header's menu.
       await tester.tap(find.byKey(planMenuButtonKey));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(editIdentityButtonKey));
@@ -1747,9 +1698,9 @@ void main() {
       // The automatic cover goes out once the gallery is in.
       await tester.pumpAndSettle();
 
-      // The hero and the stop's own thumbnail.
-      expect(find.byWidgetPredicate((w) => shows(w, placePhoto)),
-          findsNWidgets(2));
+      // The stop's own thumbnail; the header draws no cover.
+      expect(
+          find.byWidgetPredicate((w) => shows(w, placePhoto)), findsOneWidget);
       expect(
         find.byWidgetPredicate((w) => shows(w, AppConstants.defaultCoverImage)),
         findsNothing,
@@ -2048,6 +1999,78 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// The same day before the server has routed it: no leg at all.
+    Future<void> openUnrouted(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(393 * 3, 1800 * 3);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final days = day(seg());
+      days.first['travelSegments'] = <dynamic>[];
+      adapter.replies['GET /trips/trip-1'] = [
+        FakeReply(200, _tripJson(days: days)),
+      ];
+      adapter.replies['PATCH /days/d1/items/order'] = [
+        FakeReply(200, days.first),
+      ];
+      adapter.replies['GET /days/d1/travel-segments'] = [
+        FakeReply(200, <dynamic>[seg()]),
+      ];
+      await tester.pumpWidget(_harness());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('เพิ่มการเดินทาง'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a gap with no route offers แนะนำอัตโนมัติ, which measures it',
+        (tester) async {
+      await openUnrouted(tester);
+
+      expect(find.byKey(routeModeChipKey(null)), findsOneWidget);
+      expect(find.text('เลือกวิธีเดินทาง ระบบจะคำนวณเวลาและระยะทางให้'),
+          findsOneWidget);
+
+      await tester.tap(find.byKey(routeModeChipKey(null)));
+      await tester.pumpAndSettle();
+
+      // Re-saving the order is how the server builds a missing leg.
+      expect(adapter.bodyOf('PATCH /days/d1/items/order'), {
+        'itemIds': ['s1', 's2'],
+      });
+      expect(
+        find.descendant(
+          of: find.byKey(routeModeResultKey),
+          matching: find.text('ระบบแนะนำ: เดิน • 7 นาที • 0.5 กม.'),
+        ),
+        findsOneWidget,
+      );
+      expect(adapter.paths,
+          isNot(contains('PATCH /travel-segments/seg1/travel-mode')));
+      expect(find.byType(TravelLegSheet), findsOneWidget);
+    });
+
+    testWidgets('a mode picked on an unrouted gap is set on the new leg',
+        (tester) async {
+      await openUnrouted(tester);
+      adapter.replies['PATCH /travel-segments/seg1/travel-mode'] = [
+        FakeReply(
+            200, seg(mode: 'DRIVE', source: 'USER', minutes: 11, km: 3.8)),
+      ];
+
+      await tester.tap(find.byKey(routeModeChipKey(TravelMode.drive)));
+      await tester.pumpAndSettle();
+
+      expect(adapter.paths, contains('PATCH /days/d1/items/order'));
+      expect(adapter.bodyOf('PATCH /travel-segments/seg1/travel-mode'),
+          {'travelMode': 'DRIVE'});
+      expect(
+        find.descendant(
+          of: find.byKey(routeModeResultKey),
+          matching: find.text('ขับรถ • 11 นาที • 3.8 กม.'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('a walk the server picked reads as เดิน, marked แนะนำ',
         (tester) async {
       await open(tester, seg());
@@ -2285,7 +2308,7 @@ void main() {
     });
   });
 
-  testWidgets('a stop card has one ⋯ button whose sheet offers แก้ไข and ลบ',
+  testWidgets('a stop card carries its own ลบ and แก้ไข buttons',
       (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 1800 * 3);
     tester.view.devicePixelRatio = 3;
@@ -2297,32 +2320,18 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    // The old inline edit and delete buttons are gone from the card.
-    expect(find.byTooltip('ลบสถานที่'), findsNothing);
-    expect(find.byTooltip('แก้ไขสถานที่'), findsNothing);
+    // One of each per card, and no ⋯ menu any more.
+    expect(find.byTooltip('ลบ'), findsNWidgets(2));
+    expect(find.byTooltip('แก้ไข'), findsNWidgets(2));
+    expect(find.byIcon(Icons.more_horiz), findsNothing);
 
-    final more = find.byTooltip('ตัวเลือกสถานที่').first;
-    await tester.ensureVisible(more);
+    await tester.tap(find.byTooltip('แก้ไข').first);
     await tester.pumpAndSettle();
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-
-    final sheet = find.byKey(stopMenuSheetKey);
-    expect(sheet, findsOneWidget);
-    expect(find.descendant(of: sheet, matching: find.text('แก้ไข')),
-        findsOneWidget);
-    expect(
-        find.descendant(of: sheet, matching: find.text('ลบ')), findsOneWidget);
-
-    // Picking แก้ไข closes the menu and opens the stop's own sheet.
-    await tester.tap(find.descendant(of: sheet, matching: find.text('แก้ไข')));
-    await tester.pumpAndSettle();
-    expect(sheet, findsNothing);
     expect(find.text('แก้ไขสถานที่'), findsOneWidget);
   });
 
   testWidgets(
-      '+ เพิ่มสถานที่ sits beside who-can-see and adds to the day shown',
+      '+ เพิ่มสถานที่ sits under the day picker and adds to the day shown',
       (tester) async {
     tester.view.physicalSize = const Size(320 * 3, 1800 * 3);
     tester.view.devicePixelRatio = 3;
@@ -2334,14 +2343,16 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    // One row with the visibility chip, even on the narrowest phone.
+    // Full width, under the day chips, even on the narrowest phone.
     final add = find.byKey(addPlaceButtonKey);
-    expect(
-        tester.getCenter(add).dy,
-        moreOrLessEquals(tester.getCenter(find.byType(PostAudienceChip)).dy,
-            epsilon: 2));
+    expect(tester.getTopLeft(add).dy,
+        greaterThan(tester.getBottomLeft(find.text('วันที่ 1')).dy));
+    expect(tester.getSize(add).width, greaterThan(280));
 
-    // The day picker decides where the stop goes.
+    // The day picker decides where the stop goes. The chips scroll
+    // sideways on a phone this narrow.
+    await tester.ensureVisible(find.text('วันที่ 2'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('วันที่ 2'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(add);
@@ -2640,9 +2651,9 @@ void main() {
     });
   });
 
-  testWidgets('the nav row and the tabs stay put while the plan scrolls',
+  testWidgets('the header and the tabs stay put while the plan scrolls',
       (tester) async {
-    tester.view.physicalSize = const Size(393 * 3, 800 * 3);
+    tester.view.physicalSize = const Size(393 * 3, 560 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
@@ -2652,55 +2663,18 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    final navAtRest = tester.getRect(find.text('สร้างทริป'));
+    final headerAtRest = tester.getRect(find.text('หลวงพระบาง, ลาว'));
     final tabsAtRest = tester.getRect(find.text('จัดแผน'));
+    final dayAtRest = tester.getRect(find.text('วันที่ 1'));
 
-    // Far enough that the hero is gone and the tabs have reached the top.
     await tester.drag(
-        find.byType(CustomScrollView).first, const Offset(0, -400));
+        find.byType(CustomScrollView).first, const Offset(0, -200));
     await tester.pumpAndSettle();
 
-    final navPinned = tester.getRect(find.text('สร้างทริป'));
-    final tabsPinned = tester.getRect(find.text('จัดแผน'));
-
-    // The nav row never moves — it is pinned from the first frame.
-    expect(navPinned, navAtRest);
-    // The tabs travel up out of the page and come to rest below it.
-    expect(tabsPinned.top, lessThan(tabsAtRest.top));
-    expect(tabsPinned.top, greaterThanOrEqualTo(navPinned.bottom));
-
-    // Scrolling further leaves both exactly where they are.
-    await tester.drag(
-        find.byType(CustomScrollView).first, const Offset(0, -400));
-    await tester.pumpAndSettle();
-    expect(tester.getRect(find.text('สร้างทริป')), navPinned);
-    expect(tester.getRect(find.text('จัดแผน')), tabsPinned);
-  });
-
-  testWidgets('a stop added with no category still counts as a place',
-      (tester) async {
-    adapter = FakeAdapter(<String, List<FakeReply>>{
-      'GET /trips/trip-1': [
-        FakeReply(
-            200,
-            _tripJson(days: [
-              <String, dynamic>{
-                'id': 'd1',
-                'dayNumber': 1,
-                'date': '2026-08-20',
-                'activities': <Map<String, dynamic>>[
-                  // The add form leaves ประเภท empty unless it is picked.
-                  {'id': 's1', 'title': 'ร้านลับ', 'order': 0},
-                ],
-              },
-            ])),
-      ],
-    });
-    await tester.pumpWidget(_harness());
-    await tester.pumpAndSettle();
-
-    // The plan gained a place, so the hero must not still read zero.
-    expectStat(tester, 'ที่เที่ยว', '1');
+    // Both are pinned from the first frame; the plan scrolls under them.
+    expect(tester.getRect(find.text('หลวงพระบาง, ลาว')), headerAtRest);
+    expect(tester.getRect(find.text('จัดแผน')), tabsAtRest);
+    expect(tester.getRect(find.text('วันที่ 1')).top, lessThan(dayAtRest.top));
   });
 
   testWidgets('a part-filled plan still shows every day it claims',
@@ -3102,7 +3076,7 @@ void main() {
 
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
 
     // The map is open to begin with, and the FAB offers to close it.
@@ -3136,7 +3110,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton), findsNothing);
 
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
     expect(find.byType(FloatingActionButton), findsOneWidget);
 
@@ -3161,7 +3135,7 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    /// The selected tab is the white-on-green one.
+    /// The selected tab is the white-on-ink one.
     String selectedTab() => tester
         .widgetList<Text>(find.descendant(
           of: find.byType(AnimatedContainer),
@@ -3172,11 +3146,11 @@ void main() {
 
     expect(selectedTab(), 'จัดแผน');
 
-    await tester.tap(find.text('ทริปของฉัน'));
+    await tester.tap(find.text('ออกเดินทาง'));
     await tester.pumpAndSettle();
     // The bar is a pinned SliverPersistentHeader, which will happily keep its
     // last build unless the delegate says otherwise.
-    expect(selectedTab(), 'ทริปของฉัน');
+    expect(selectedTab(), 'ออกเดินทาง');
 
     await tester.tap(find.text('สรุปงบ'));
     await tester.pumpAndSettle();
@@ -3629,7 +3603,7 @@ void main() {
     expect(find.text('รถเช่า • 15 นาที • ฿3,500'), findsOneWidget);
   });
 
-  testWidgets('ที่พักของคุณ is hidden when the trip has no accommodation',
+  testWidgets('ที่พัก says so when the trip has no accommodation',
       (tester) async {
     tester.view.physicalSize = const Size(393 * 3, 1800 * 3);
     tester.view.devicePixelRatio = 3;
@@ -3640,11 +3614,22 @@ void main() {
     ];
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
+    await tester.tap(find.text('ที่พัก'));
+    await tester.pumpAndSettle();
 
-    expect(find.text('ที่พักของคุณ'), findsNothing);
-    // The schedule below it is unaffected.
-    expect(find.text('ตารางแผน'), findsOneWidget);
+    expect(find.text('ยังไม่ได้เลือกที่พัก'), findsOneWidget);
   });
+
+  /// The header's menu, where ใครเห็นแผนนี้ lives now.
+  Future<void> openMenu(WidgetTester tester) async {
+    await tester.tap(find.byKey(planMenuButtonKey));
+    await tester.pumpAndSettle();
+  }
+
+  Finder visibilityRow(String label) => find.descendant(
+        of: find.byKey(planVisibilityButtonKey),
+        matching: find.text(label),
+      );
 
   testWidgets('the plan shows who can see it, and the sheet changes it',
       (tester) async {
@@ -3662,9 +3647,10 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    expect(find.text('Public'), findsOneWidget);
+    await openMenu(tester);
+    expect(visibilityRow('Public'), findsOneWidget);
 
-    await tester.tap(find.text('Public'));
+    await tester.tap(find.byKey(planVisibilityButtonKey));
     await tester.pumpAndSettle();
     // The composer's sheet, asking about the plan rather than a post.
     expect(find.text('ใครเห็นแผนนี้'), findsOneWidget);
@@ -3676,7 +3662,8 @@ void main() {
 
     expect(adapter.bodyOf('PATCH /trips/trip-1'), {'visibility': 'followers'});
     expect(find.text('ใครเห็นแผนนี้'), findsNothing);
-    expect(find.text('Followers'), findsOneWidget);
+    await openMenu(tester);
+    expect(visibilityRow('Followers'), findsOneWidget);
   });
 
   testWidgets('a failed visibility change puts the old choice back',
@@ -3694,13 +3681,15 @@ void main() {
     await tester.pumpWidget(_harness());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Only me'));
+    await openMenu(tester);
+    await tester.tap(visibilityRow('Only me'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Public'));
     await tester.pumpAndSettle();
 
     expect(find.text('เข้าสู่ระบบก่อนเปลี่ยนการมองเห็น'), findsOneWidget);
-    expect(find.text('Only me'), findsOneWidget);
+    await openMenu(tester);
+    expect(visibilityRow('Only me'), findsOneWidget);
   });
 
   group('stop location', () {

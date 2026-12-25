@@ -12,15 +12,12 @@ enum PunGuideTab {
   /// Itineraries — a trip of `type: plan_trip`.
   planTrip('ทริป', 'assets/icons/trip_plan.svg'),
 
-  /// Plans an AI had a hand in, either way round: the traveller built it
-  /// with the wizard (`planMode: "ai"`) **or** an AI Influencer wrote it
-  /// (`isAiGenerated`).
+  /// Plans an **AI Influencer posted** — `isAiGenerated`.
   ///
-  /// Both, rather than only the wizard, because to a reader the two are the
-  /// same question — was a person doing the planning? Keyed on the wizard
-  /// alone the split did not land: nearly every plan on the live wall is an
-  /// Influencer's, so they all sat under แผนทริป wearing an "Ai" disc and
-  /// this tab held one card.
+  /// Not the wizard. A traveller who planned with the assistant is a person
+  /// who used a tool, and their plan stays under [planTrip]; what this tab
+  /// separates is the plans nobody was ever behind. `planMode: ai` is a
+  /// filter of its own if it is ever wanted.
   ///
   /// No glyph: the design writes the "Ai" into the label itself rather than
   /// standing a sparkle in front of it, and the full row has no room for
@@ -40,12 +37,9 @@ enum PunGuideTab {
   /// How the API spells this tab: the `category` all three of Home's
   /// requests carry.
   ///
-  /// **The server's Ai ทริป is narrower than [matches] was.** `ai_trip` is
-  /// `planMode: ai` and nothing else — a person who used the wizard. A plan
-  /// an AI Influencer wrote is `isAiGenerated`, a different question, and it
-  /// sits under [planTrip] with every other plan. [matches] counted both,
-  /// which is why the two now disagree; the server's reading is the one on
-  /// screen, because the server is what builds all three sections.
+  /// Ai ทริป is `isAiGenerated` — an AI Influencer's plan. A traveller's own
+  /// plan built with the wizard (`planMode: ai`) is **not** here; it is a
+  /// person's trip and sits under [planTrip].
   TripCategory get category => switch (this) {
         PunGuideTab.all => TripCategory.all,
         PunGuideTab.planTrip => TripCategory.trip,
@@ -57,24 +51,20 @@ enum PunGuideTab {
   ///
   /// The two plan tabs are deliberately exclusive and together cover every
   /// plan: a plan with any AI in it belongs under Ai แผนทริป and nowhere
-  /// else, or แผนทริป would be the whole wall again rather than a cut of it.
+  /// else, or ทริป would be the whole wall again rather than a cut of it.
   ///
-  /// A plan stored before the server grew `planMode` has none at all.
-  /// Unknown is not "by hand" in general — but แผนทริป is the only tab that
-  /// can show it, so that is where it goes.
+  /// The same rule the server applies to `category`, written out here so a
+  /// row in hand can be placed without asking it. Home does not call this —
+  /// the server cuts all three of its sections — so if the two ever drift,
+  /// the server is what is on screen.
   bool matches(TripListItem trip) => switch (this) {
         PunGuideTab.all => true,
         PunGuideTab.guideBook => trip.type == TripType.content,
         PunGuideTab.planTrip =>
-          trip.type == TripType.planTrip && !_touchedByAi(trip),
+          trip.type == TripType.planTrip && !trip.isAiGenerated,
         PunGuideTab.aiPlanTrip =>
-          trip.type == TripType.planTrip && _touchedByAi(trip),
+          trip.type == TripType.planTrip && trip.isAiGenerated,
       };
-
-  /// Whether an AI had a hand in this plan, either as the planner or as the
-  /// author. The one question the two plan tabs are split on.
-  static bool _touchedByAi(TripListItem trip) =>
-      trip.planMode == PlanMode.ai || trip.isAiGenerated;
 }
 
 /// The segmented control over the ปันไกด์ยอดนิยม wall: a white track on the
